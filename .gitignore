@@ -1,0 +1,21 @@
+# Python & uv
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# Environment & secrets
+.env
+.env.local
+
+# Crucible runtime artifacts
+.crucible/
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
