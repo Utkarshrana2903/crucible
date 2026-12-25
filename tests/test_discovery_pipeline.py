@@ -207,3 +207,47 @@ def test_cli_discover_offline_no_llm(tmp_path: Path) -> None:
     assert (repo / ".crucible" / "invariants.yaml").is_file()
     loaded = CanonicalAPIGraph.load_json(graph_file)
     assert loaded.get_endpoint("POST:/users/{user_id}/ratings") is not None
+
+@pytest.mark.asyncio
+async def test_pipeline_suffix_merges_mounted_router_prefix(tmp_path: Path) -> None:
+    routers = tmp_path / "routers"
+    routers.mkdir()
+    (routers / "ratings.py").write_text(
+        """
+from fastapi import APIRouter
+
+router = APIRouter(prefix="/ratings")
+
+@router.put("")
+def upsert_rating():
+    return {"ok": True}
+""",
+        encoding="utf-8",
+    )
+    spec = {
+        "openapi": "3.1.0",
+        "info": {"title": "Mounted API", "version": "1.0.0"},
+        "paths": {
+            "/api/v1/ratings": {
+                "put": {
+                    "operationId": "upsert_rating_api_v1_ratings_put",
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        },
+    }
+    (tmp_path / "openapi.json").write_text(json.dumps(spec), encoding="utf-8")
+
+    result = await run_discovery_pipeline(
+        tmp_path,
+        use_llm=False,
+        probe_live=False,
+        settings=CrucibleSettings(llm_api_key=""),
+    )
+
+    assert len(result.graph.endpoints) == 1
+    ep = result.graph.endpoints[0]
+    assert ep.id == "PUT:/api/v1/ratings"
+    assert ep.provenance.layer == DiscoveryLayer.OPENAPI
+    assert ep.provenance.file_path == "routers/ratings.py"
+    assert ep.provenance.line_start is not None

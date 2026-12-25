@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -42,29 +43,84 @@ class DiscoveryRunResult:
     notes: list[str] = field(default_factory=list)
 
 
+_PARAM_TEMPLATE_RE = re.compile(r"\{[^}]+\}")
+
+
+def _normalize_path_template(path: str) -> str:
+    return _PARAM_TEMPLATE_RE.sub("{}", path.rstrip("/") or "/")
+
+
+def _enrich_openapi_node(existing: EndpointNode, ast_ep: EndpointNode) -> EndpointNode:
+    """Attach AST file/line coordinates onto an OpenAPI EndpointNode without clobbering existing coords."""
+    should_attach = existing.provenance.file_path is None
+    if (
+        not should_attach
+        and existing.provenance.symbol_name
+        and ast_ep.provenance.symbol_name
+        and ast_ep.provenance.symbol_name in existing.provenance.symbol_name
+    ):
+        should_attach = True
+
+    if not should_attach:
+        return existing
+
+    enriched_prov = existing.provenance.model_copy(
+        update={
+            "file_path": ast_ep.provenance.file_path or existing.provenance.file_path,
+            "line_start": ast_ep.provenance.line_start or existing.provenance.line_start,
+            "line_end": ast_ep.provenance.line_end or existing.provenance.line_end,
+            "symbol_name": existing.provenance.symbol_name or ast_ep.provenance.symbol_name,
+        }
+    )
+    return existing.model_copy(update={"provenance": enriched_prov})
+
+
 def _merge_endpoints(
     openapi_endpoints: list[EndpointNode],
     ast_endpoints: list[EndpointNode],
 ) -> list[EndpointNode]:
-    """Merge Layer 1 (OpenAPI) and Layer 2 (AST), enriching OpenAPI nodes with AST file/line info."""
+    """Merge Layer 1 (OpenAPI) and Layer 2 (AST), suffix-matching mounted router prefixes."""
     merged: dict[str, EndpointNode] = {ep.id: ep for ep in openapi_endpoints}
+    openapi_ids = set(merged.keys())
 
+    # Pass 1: exact METHOD:/path matches
+    unmatched_ast: list[EndpointNode] = []
     for ast_ep in ast_endpoints:
         existing = merged.get(ast_ep.id)
-        if existing is None:
-            merged[ast_ep.id] = ast_ep
-            continue
+        if existing is not None:
+            merged[ast_ep.id] = _enrich_openapi_node(existing, ast_ep)
+        else:
+            unmatched_ast.append(ast_ep)
 
-        # Preserve OpenAPI schemas/auth while attaching AST source coordinates for snippet reading
-        enriched_prov = existing.provenance.model_copy(
-            update={
-                "file_path": ast_ep.provenance.file_path or existing.provenance.file_path,
-                "line_start": ast_ep.provenance.line_start or existing.provenance.line_start,
-                "line_end": ast_ep.provenance.line_end or existing.provenance.line_end,
-                "symbol_name": existing.provenance.symbol_name or ast_ep.provenance.symbol_name,
-            }
-        )
-        merged[ast_ep.id] = existing.model_copy(update={"provenance": enriched_prov})
+    # Pass 2: segment-boundary suffix match (e.g., PUT:/ratings -> PUT:/api/v1/ratings)
+    for ast_ep in unmatched_ast:
+        ast_norm = _normalize_path_template(ast_ep.path)
+        suffix = "/" + ast_norm.lstrip("/")
+        candidates: list[EndpointNode] = []
+
+        if ast_norm != "/":
+            for oid in openapi_ids:
+                oep = merged[oid]
+                if oep.method != ast_ep.method:
+                    continue
+                o_norm = _normalize_path_template(oep.path)
+                if o_norm == ast_norm or o_norm.endswith(suffix):
+                    candidates.append(oep)
+
+        if candidates:
+            # Prefer OpenAPI node matching handler symbol_name, then unenriched node, then shortest path
+            ast_sym = (ast_ep.provenance.symbol_name or "").lower()
+            candidates.sort(
+                key=lambda ep: (
+                    not (ast_sym and ep.provenance.symbol_name and ast_sym in ep.provenance.symbol_name.lower()),
+                    ep.provenance.file_path is not None,
+                    len(ep.path),
+                )
+            )
+            best = candidates[0]
+            merged[best.id] = _enrich_openapi_node(best, ast_ep)
+        else:
+            merged[ast_ep.id] = ast_ep
 
     return sorted(merged.values(), key=lambda ep: (ep.path, ep.method.value))
 
