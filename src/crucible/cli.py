@@ -13,6 +13,9 @@ from crucible.compiler.pipeline import run_compile_pipeline
 from crucible.config import get_settings
 from crucible.discovery.pipeline import run_discovery_pipeline
 from crucible.engine.orchestrator import run_hybrid_engine
+from crucible.verifier.pipeline import run_verify_pipeline
+from crucible.verifier.schemas import CheckSeverity
+from crucible.verifier.universal_checks import UniversalCheckConfig
 
 app = typer.Typer(
     name="crucible",
@@ -290,12 +293,105 @@ def run(
 def verify(
     repo: Path = typer.Option(..., exists=True, file_okay=False, help="Path to target repository."),
     run_id: str | None = typer.Option(None, help="Specific run timestamp; defaults to latest run."),
+    include_unapproved: bool = typer.Option(
+        False, help="Also evaluate draft invariants with approved: false."
+    ),
+    skip_reproducers: bool = typer.Option(
+        False, help="Skip exporting minimal curl/pytest reproducers."
+    ),
+    bg_p95_ms: float = typer.Option(500.0, min=1.0, help="Background load p95 latency SLA in ms."),
+    trace_p95_ms: float = typer.Option(1500.0, min=1.0, help="Per-endpoint agent p95 latency SLA in ms."),
+    strict: bool = typer.Option(
+        False, help="Exit with code 1 if any CRITICAL or HIGH findings are detected (for CI)."
+    ),
 ) -> None:
     """Stage 4: Evaluate universal + domain invariants and export minimal reproducers."""
     settings = get_settings()
-    runs_dir = settings.workspace_path(repo) / "runs"
-    console.print(f"[bold]Stage 4 — Verify[/bold] (runs_dir={runs_dir}, run_id={run_id or 'latest'})")
-    console.print("[yellow]Invariant verifier & auto-reproducer will be wired in Milestone 5.[/yellow]")
+    console.print(
+        Panel.fit(
+            f"[bold]Stage 4 — Verifier & Auto-Reproducer[/bold]\n"
+            f"Repo: {repo.resolve()}\n"
+            f"Run ID: {run_id or 'latest'}\n"
+            f"Reproducers: {'disabled' if skip_reproducers else 'curl + pytest'}",
+            title="Crucible",
+        )
+    )
+
+    check_cfg = UniversalCheckConfig(
+        bg_p95_threshold_ms=bg_p95_ms,
+        trace_p95_threshold_ms=trace_p95_ms,
+    )
+
+    try:
+        result = run_verify_pipeline(
+            repo,
+            run_id=run_id,
+            include_unapproved=include_unapproved,
+            skip_reproducers=skip_reproducers,
+            check_config=check_cfg,
+            settings=settings,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1)
+
+    report = result.report
+    sorted_findings = report.sorted_findings()
+
+    sev_styles: dict[CheckSeverity, str] = {
+        CheckSeverity.CRITICAL: "bold red",
+        CheckSeverity.HIGH: "red",
+        CheckSeverity.MEDIUM: "yellow",
+        CheckSeverity.LOW: "cyan",
+        CheckSeverity.INFO: "white",
+    }
+
+    if sorted_findings:
+        f_table = Table(title=f"Verification Findings ({len(sorted_findings)})")
+        f_table.add_column("ID", style="cyan", no_wrap=True)
+        f_table.add_column("Severity", no_wrap=True)
+        f_table.add_column("Category", style="magenta", no_wrap=True)
+        f_table.add_column("Endpoint", style="white", overflow="fold")
+        f_table.add_column("Agent", style="green", no_wrap=True)
+        f_table.add_column("Title", style="white", overflow="fold")
+
+        for finding in sorted_findings:
+            style = sev_styles.get(finding.severity, "white")
+            f_table.add_row(
+                finding.id,
+                f"[{style}]{finding.severity.value.upper()}[/{style}]",
+                finding.category.value,
+                finding.endpoint_id or "-",
+                finding.agent_id or "-",
+                finding.title,
+            )
+        console.print(f_table)
+    else:
+        console.print("[green]Zero verification findings detected.[/green]")
+
+    counts = report.counts_by_severity
+    verdict_badge = "[bold green]PASSED[/bold green]" if report.passed else "[bold red]FAILED[/bold red]"
+    console.print(
+        f"[bold]Verdict:[/bold] {verdict_badge} | "
+        f"run_id={report.run_id} | "
+        f"events={report.total_trace_events} | "
+        f"critical={counts['critical']} | "
+        f"high={counts['high']} | "
+        f"medium={counts['medium']} | "
+        f"invariants={report.invariants_passed}/{report.invariants_evaluated} passed | "
+        f"reproducers={len(result.reproducer_paths)}"
+    )
+
+    for note in result.notes:
+        console.print(f"[yellow]Note:[/yellow] {note}")
+
+    console.print(f"[green]Saved Markdown report:[/green] {result.report_md_path}")
+    console.print(f"[green]Saved verification JSON:[/green] {result.verification_json_path}")
+    if result.reproducer_paths:
+        console.print(f"[green]Exported {len(result.reproducer_paths)} reproducer file(s) to:[/green] {result.reproducers_dir}")
+
+    if strict and not report.passed:
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":
