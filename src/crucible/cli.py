@@ -9,6 +9,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from crucible import __version__
+from crucible.compiler.pipeline import run_compile_pipeline
 from crucible.config import get_settings
 from crucible.discovery.pipeline import run_discovery_pipeline
 
@@ -104,15 +105,83 @@ def discover(
 @app.command()
 def compile(
     repo: Path = typer.Option(..., exists=True, file_okay=False, help="Path to target repository."),
-    engine: str = typer.Option("k6", help="Load generator target: k6 or locust."),
+    engine: str = typer.Option("k6", help="Load generator target (currently: k6)."),
+    vus: int = typer.Option(20, min=1, help="Peak virtual users for background load."),
+    duration: str = typer.Option("45s", help="Sustained load duration (e.g., 30s, 2m)."),
+    personas: int = typer.Option(5, min=1, help="Number of stratified agent personas."),
+    race_concurrency: int = typer.Option(5, min=1, help="Concurrent workers for race missions."),
+    target: str | None = typer.Option(None, help="Override target base URL from api_graph.json."),
 ) -> None:
     """Stage 2: Compile api_graph.json into load scripts and chaos missions."""
     settings = get_settings()
-    graph_path = settings.workspace_path(repo) / "api_graph.json"
-    if not graph_path.exists():
-        console.print(f"[red]Missing {graph_path}. Run `crucible discover` first.[/red]")
+    console.print(
+        Panel.fit(
+            f"[bold]Stage 2 — Dual Workload Compiler[/bold]\n"
+            f"Repo: {repo.resolve()}\n"
+            f"Engine: {engine} (vus={vus}, duration={duration})\n"
+            f"Personas: {personas} | Race Concurrency: {race_concurrency}",
+            title="Crucible",
+        )
+    )
+
+    try:
+        result = run_compile_pipeline(
+            repo,
+            engine=engine,
+            vus=vus,
+            duration=duration,
+            persona_count=personas,
+            race_concurrency=race_concurrency,
+            target_override=target,
+            settings=settings,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=1)
-    console.print(f"[yellow]Workload compiler ({engine}) will be wired in Milestone 3.[/yellow]")
+
+    j_table = Table(title=f"Compiled User Journeys ({len(result.plan.journeys)})")
+    j_table.add_column("ID", style="cyan", overflow="fold")
+    j_table.add_column("Name", style="white", overflow="fold")
+    j_table.add_column("Weight", style="yellow", justify="right")
+    j_table.add_column("Auth", style="magenta")
+    j_table.add_column("Steps", style="green", justify="right")
+
+    for j in result.plan.journeys:
+        j_table.add_row(
+            j.id,
+            j.name,
+            f"{j.weight}%",
+            "yes" if j.requires_auth else "no",
+            str(len(j.steps)),
+        )
+    console.print(j_table)
+
+    m_table = Table(title=f"Planned Chaos Missions ({len(result.plan.chaos_missions)})")
+    m_table.add_column("ID", style="cyan", no_wrap=True)
+    m_table.add_column("Attack", style="yellow", no_wrap=True)
+    m_table.add_column("Target Endpoint", style="white", overflow="fold")
+    m_table.add_column("Concurrency", style="magenta", justify="right")
+    m_table.add_column("Prereqs", style="green", justify="right")
+
+    for m in result.plan.chaos_missions:
+        m_table.add_row(
+            m.id,
+            m.attack_type.value,
+            m.target_endpoint_id,
+            str(m.concurrency),
+            str(len(m.prerequisite_steps)),
+        )
+    console.print(m_table)
+
+    console.print(
+        f"[bold]Summary:[/bold] "
+        f"journeys={len(result.plan.journeys)} | "
+        f"personas={len(result.plan.personas)} | "
+        f"chaos_missions={len(result.plan.chaos_missions)} | "
+        f"target={result.plan.target_base_url}"
+    )
+    console.print(f"[green]Saved load script:[/green] {result.load_script_path}")
+    console.print(f"[green]Saved workload plan:[/green] {result.missions_path}")
 
 
 @app.command()
