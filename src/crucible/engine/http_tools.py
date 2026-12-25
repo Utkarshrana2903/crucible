@@ -238,12 +238,18 @@ class CrucibleHTTPToolkit:
             else None
         )
 
-        req_cookies: dict[str, str] = {} if skip_auto_auth else dict(memory.cookies)
+        lower_headers = {k.lower() for k in resolved_headers}
+
+        # Send per-agent cookies via explicit Cookie header to avoid shared client jar leakage
+        if not skip_auto_auth and memory.cookies and "cookie" not in lower_headers:
+            resolved_headers["Cookie"] = "; ".join(
+                f"{k}={v}" for k, v in memory.cookies.items()
+            )
+            lower_headers.add("cookie")
 
         # Auto-inject stored auth token if the endpoint requires auth and headers didn't specify one
         if not skip_auto_auth and auth_scheme != AuthSchemeType.NONE and memory.has_var("auth_token"):
             token_val = str(memory.get_var("auth_token"))
-            lower_headers = {k.lower() for k in resolved_headers}
             if auth_scheme == AuthSchemeType.BEARER_JWT and "authorization" not in lower_headers:
                 resolved_headers["Authorization"] = f"Bearer {token_val}"
             elif auth_scheme == AuthSchemeType.BASIC and "authorization" not in lower_headers:
@@ -256,7 +262,6 @@ class CrucibleHTTPToolkit:
             "url": url,
             "headers": resolved_headers,
             "params": resolved_query or None,
-            "cookies": req_cookies or None,
             "timeout": self.timeout_seconds,
         }
         if isinstance(resolved_body, (dict, list)):
