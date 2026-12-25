@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import typer
 from rich.console import Console
 from rich.panel import Panel
+from rich.table import Table
 
 from crucible import __version__
 from crucible.config import get_settings
+from crucible.discovery.pipeline import run_discovery_pipeline
 
 app = typer.Typer(
     name="crucible",
@@ -28,21 +31,74 @@ def discover(
     repo: Path = typer.Option(..., exists=True, file_okay=False, help="Path to target repository."),
     target: str = typer.Option("http://localhost:8000", help="Running base URL (for OpenAPI fast-path)."),
     no_llm: bool = typer.Option(False, help="Skip Layer 3 LLM edge/invariant synthesis."),
+    skip_live: bool = typer.Option(False, help="Skip probing live target URL for /openapi.json."),
 ) -> None:
     """Stage 1: Discover endpoints, data-flow edges, and candidate invariants."""
     settings = get_settings()
-    workspace = settings.ensure_workspace(repo)
     console.print(
         Panel.fit(
             f"[bold]Stage 1 — Discovery[/bold]\n"
             f"Repo: {repo.resolve()}\n"
-            f"Target: {target}\n"
-            f"Workspace: {workspace}\n"
+            f"Target: {target if not skip_live else 'offline (live probe skipped)'}\n"
             f"LLM Synthesis: {'disabled' if no_llm else settings.llm_model}",
             title="Crucible",
         )
     )
-    console.print("[yellow]Discovery pipeline will be wired in Milestone 2.[/yellow]")
+
+    result = asyncio.run(
+        run_discovery_pipeline(
+            repo,
+            target_base_url=target,
+            use_llm=not no_llm,
+            probe_live=not skip_live,
+            settings=settings,
+        )
+    )
+
+    table = Table(title=f"Discovered Endpoints ({len(result.graph.endpoints)})")
+    table.add_column("Method", style="cyan", no_wrap=True)
+    table.add_column("Path", style="white", overflow="fold")
+    table.add_column("Auth", style="magenta")
+    table.add_column("Chaos", style="yellow")
+    table.add_column("Source", style="green")
+
+    for ep in result.graph.endpoints:
+        chaos_flags: list[str] = []
+        if ep.chaos.is_write:
+            chaos_flags.append("write")
+        if ep.chaos.concurrency_sensitive:
+            chaos_flags.append("race")
+        if ep.chaos.idempotency == "key_required":
+            chaos_flags.append("idem-key")
+        source_loc = ep.provenance.layer.value
+        if ep.provenance.file_path:
+            line = f":{ep.provenance.line_start}" if ep.provenance.line_start else ""
+            source_loc = f"{source_loc} ({ep.provenance.file_path}{line})"
+        table.add_row(
+            ep.method.value,
+            ep.path,
+            ep.auth.scheme.value,
+            ", ".join(chaos_flags) or "read",
+            source_loc,
+        )
+
+    console.print(table)
+    console.print(
+        f"[bold]Summary:[/bold] "
+        f"languages={result.graph.metadata.detected_languages or ['none']} | "
+        f"frameworks={result.graph.metadata.detected_frameworks or ['none']} | "
+        f"openapi={result.openapi_endpoint_count} | "
+        f"ast={result.ast_endpoint_count} | "
+        f"edges={len(result.graph.edges)} | "
+        f"invariants={len(result.graph.candidate_invariants)} | "
+        f"dropped={result.grounding_report.total_dropped}"
+    )
+
+    for note in result.notes:
+        console.print(f"[yellow]Note:[/yellow] {note}")
+
+    console.print(f"[green]Saved API graph:[/green] {result.graph_path}")
+    console.print(f"[green]Saved draft invariants:[/green] {result.invariants_path}")
 
 
 @app.command()
