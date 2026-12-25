@@ -36,6 +36,31 @@ AUTH_KEYWORDS: tuple[str, ...] = (
     "protect",
     "passport",
     "security",
+    "oauth",
+)
+
+NON_EXPRESS_RECEIVERS: frozenset[str] = frozenset(
+    {
+        "searchparams",
+        "urlsearchparams",
+        "params",
+        "headers",
+        "cookies",
+        "localstorage",
+        "sessionstorage",
+        "cache",
+        "map",
+        "axios",
+        "api",
+        "client",
+        "http",
+        "instance",
+        "ky",
+        "got",
+        "fetch",
+        "supertest",
+        "request",
+    }
 )
 
 IGNORED_PY_PARAM_NAMES: frozenset[str] = frozenset(
@@ -173,6 +198,44 @@ def _extract_py_first_string_arg(parsed: ParsedFile, args_node: Node) -> str | N
                 if val is not None and val.type == "string":
                     return _strip_quotes(parsed.node_text(val))
     return None
+
+
+def _detect_python_auth(
+    parsed: ParsedFile,
+    route_node: Node,
+    params_node: Node | None,
+) -> bool:
+    """Detect auth guards strictly from parameters (Depends/Security) and decorators—never the body."""
+    if params_node is not None:
+        for p_child in params_node.named_children:
+            p_low = parsed.node_text(p_child).lower()
+            if ("depends(" in p_low or "security(" in p_low) and any(
+                kw in p_low for kw in AUTH_KEYWORDS
+            ):
+                return True
+
+    for child in route_node.named_children:
+        if child.type != "decorator":
+            continue
+        dec_text = parsed.node_text(child)
+        dec_low = dec_text.lower()
+        is_route_dec = any(
+            token in dec_low
+            for token in (".get(", ".post(", ".put(", ".patch(", ".delete(", ".route(", ".api_route(")
+        )
+        if is_route_dec:
+            call_node = next((c for c in child.named_children if c.type == "call"), None)
+            args_node = call_node.child_by_field_name("arguments") if call_node else None
+            if args_node is not None:
+                deps_arg = _extract_py_keyword_arg(parsed, args_node, "dependencies")
+                if deps_arg is not None and any(
+                    kw in parsed.node_text(deps_arg).lower() for kw in AUTH_KEYWORDS
+                ):
+                    return True
+        elif any(kw in dec_low for kw in AUTH_KEYWORDS):
+            return True
+
+    return False
 
 
 def _extract_py_models(parsed: ParsedFile, matches: list[dict[str, list[Node]]]) -> dict[str, dict[str, Any]]:
@@ -328,9 +391,7 @@ def _extract_python_file(
         handler_name = parsed.node_text(handler_node)
         start_line, end_line = parsed.line_range(route_node)
 
-        # Inspect handler parameters & decorators for auth, path/query params, and body model
-        full_route_text = parsed.node_text(route_node).lower()
-        has_auth = any(kw in full_route_text for kw in AUTH_KEYWORDS)
+        has_auth = _detect_python_auth(parsed, route_node, params_node)
         auth = (
             AuthRequirement(scheme=AuthSchemeType.BEARER_JWT, header_or_cookie_name="Authorization")
             if has_auth
@@ -494,12 +555,20 @@ def _extract_express_file(
         method_raw = parsed.node_text(method_node).lower()
         if method_raw not in {"get", "post", "put", "patch", "delete"}:
             continue
+
+        receiver = parsed.node_text(receiver_node)
+        if receiver.lower() in NON_EXPRESS_RECEIVERS:
+            continue
+
         named_args = args_node.named_children
-        if not named_args or named_args[0].type not in {"string", "template_string"}:
+        # Express routes always take (path, ...handlers) with path starting with "/"
+        if len(named_args) < 2 or named_args[0].type not in {"string", "template_string"}:
             continue
 
         raw_path = _strip_quotes(parsed.node_text(named_args[0]))
-        receiver = parsed.node_text(receiver_node)
+        if not (raw_path.startswith("/") or raw_path == "*"):
+            continue
+
         norm_path = _normalize_route_path(mount_prefixes.get(receiver, ""), raw_path)
         method = HTTPMethod(method_raw.upper())
 
@@ -711,7 +780,7 @@ def extract_api_from_ast(
     for parsed, rel_path in parsed_files:
         if parsed.language == "python":
             eps, file_models = _extract_python_file(parsed, rel_path, ast_parser, py_query, models)
-        elif parsed.language in {"javascript", "typescript", "tsx"}:
+        elif parsed.language in {"javascript", "typescript"} and parsed.path.suffix.lower() != ".jsx":
             eps, file_models = _extract_express_file(parsed, rel_path, ast_parser, ts_query)
         elif parsed.language == "go":
             eps, file_models = _extract_go_file(parsed, rel_path, ast_parser, go_query)
