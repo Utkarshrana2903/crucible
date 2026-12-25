@@ -1,0 +1,183 @@
+"""Auto-generated Crucible regression reproducer.
+
+Finding ID: {{ case.finding_id }}
+Category:   {{ case.category }} ({{ case.severity }})
+Title:      {{ case.title }}
+{% if case.endpoint_id %}Endpoint:   {{ case.endpoint_id }}
+{% endif %}Minimized:  dropped {{ case.dropped_step_count }} unrelated trace step(s)
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from typing import Any
+
+import httpx
+
+BASE_URL = os.environ.get("CRUCIBLE_TARGET_URL", {{ case.target_base_url | tojson }}).rstrip("/")
+TOKEN_KEYS = ("access_token", "token", "jwt", "id_token")
+RESOURCE_ID_KEYS = (
+    "id",
+    "order_id",
+    "charge_id",
+    "payment_id",
+    "booking_id",
+    "reservation_id",
+    "transaction_id",
+    "rating_id",
+    "review_id",
+    "event_id",
+    "uuid",
+)
+
+
+def _resolve_headers(headers: dict[str, str], auth_token: str | None) -> dict[str, str]:
+    resolved: dict[str, str] = {}
+    for key, val in headers.items():
+        if auth_token is not None and "{{ "{{" }}auth_token{{ "}}" }}" in val:
+            resolved[key] = val.replace("{{ "{{" }}auth_token{{ "}}" }}", auth_token)
+        else:
+            resolved[key] = val
+    return resolved
+
+
+def _extract_token(resp: httpx.Response) -> str | None:
+    try:
+        data = resp.json()
+    except ValueError:
+        return None
+    if isinstance(data, dict):
+        for key in TOKEN_KEYS:
+            if data.get(key):
+                return str(data[key])
+    return None
+
+
+def _extract_resource_id(resp: httpx.Response) -> Any:
+    try:
+        data = resp.json()
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    for key in RESOURCE_ID_KEYS:
+        if data.get(key) is not None:
+            return data[key]
+    nested = data.get("data")
+    if isinstance(nested, dict):
+        for key in RESOURCE_ID_KEYS:
+            if nested.get(key) is not None:
+                return nested[key]
+    return None
+
+
+async def _send(
+    client: httpx.AsyncClient,
+    *,
+    method: str,
+    path_and_query: str,
+    headers: dict[str, str],
+    body: Any,
+    auth_token: str | None,
+) -> httpx.Response:
+    kwargs: dict[str, Any] = {
+        "method": method,
+        "url": f"{BASE_URL}{path_and_query}",
+        "headers": _resolve_headers(headers, auth_token),
+    }
+    if isinstance(body, (dict, list)):
+        kwargs["json"] = body
+    elif isinstance(body, str):
+        kwargs["content"] = body
+    return await client.request(**kwargs)
+
+
+async def _run_reproducer(client: httpx.AsyncClient) -> list[httpx.Response]:
+    auth_token: str | None = None
+{% if case.setup_steps %}
+
+    # Minimal setup steps
+{% for step in case.setup_steps %}
+    setup_resp_{{ loop.index }} = await _send(
+        client,
+        method={{ step.method | tojson }},
+        path_and_query={{ step.path_and_query | tojson }},
+        headers={{ step.headers_literal }},
+        body={{ step.body_literal }},
+        auth_token=auth_token,
+    )
+{% if step.is_auth_setup %}
+    assert setup_resp_{{ loop.index }}.status_code < 400, (
+        f"Login setup failed with HTTP {setup_resp_{{ loop.index }}.status_code}: {setup_resp_{{ loop.index }}.text[:200]}"
+    )
+    auth_token = _extract_token(setup_resp_{{ loop.index }})
+    assert auth_token, "Could not extract access token from login setup response."
+{% endif %}
+{% endfor %}
+{% endif %}
+
+    # Trigger steps
+{% if case.is_concurrent %}
+    trigger_tasks = [
+{% for step in case.trigger_steps %}
+        _send(
+            client,
+            method={{ step.method | tojson }},
+            path_and_query={{ step.path_and_query | tojson }},
+            headers={{ step.headers_literal }},
+            body={{ step.body_literal }},
+            auth_token=auth_token,
+        ),
+{% endfor %}
+    ]
+    responses = list(await asyncio.gather(*trigger_tasks))
+{% else %}
+    responses: list[httpx.Response] = []
+{% for step in case.trigger_steps %}
+    responses.append(
+        await _send(
+            client,
+            method={{ step.method | tojson }},
+            path_and_query={{ step.path_and_query | tojson }},
+            headers={{ step.headers_literal }},
+            body={{ step.body_literal }},
+            auth_token=auth_token,
+        )
+    )
+{% endfor %}
+{% endif %}
+    return responses
+
+
+def test_repro_{{ case.slug }}() -> None:
+    """{{ case.expected_assertion_note }}"""
+
+    async def _execute() -> list[httpx.Response]:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            return await _run_reproducer(client)
+
+    responses = asyncio.run(_execute())
+    statuses = [r.status_code for r in responses]
+{% if case.category == "auth_bypass_leak" %}
+    assert all(code in (401, 403) for code in statuses), (
+        f"Auth bypass leak: expected 401/403 on protected endpoint, got {statuses}"
+    )
+{% elif case.category == "broken_idempotency" %}
+    assert all(code < 500 for code in statuses), (
+        f"Idempotency replay triggered 5xx crash: statuses={statuses}"
+    )
+    created_ids = [
+        rid
+        for r in responses
+        if 200 <= r.status_code < 300 and (rid := _extract_resource_id(r)) is not None
+    ]
+    unique_ids = list(dict.fromkeys(created_ids))
+    assert len(unique_ids) <= 1, (
+        f"Broken idempotency: replayed key created multiple distinct resources {unique_ids}"
+    )
+{% else %}
+    assert all(code < 500 for code in statuses), (
+        f"Unhandled 5xx detected ({{ case.finding_id }}): statuses={statuses}"
+    )
+{% endif %}
