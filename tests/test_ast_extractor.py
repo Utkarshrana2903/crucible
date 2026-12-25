@@ -1,7 +1,8 @@
 from pathlib import Path
 
-from crucible.core.graph_schema import AuthSchemeType, DiscoveryLayer, HTTPMethod
+from crucible.core.graph_schema import AuthSchemeType, DiscoveryLayer, EdgeType, HTTPMethod
 from crucible.discovery.ast_extractor import extract_api_from_ast
+from crucible.discovery.llm_synthesizer import infer_deterministic_edges
 
 
 def test_extract_fastapi_routes_models_and_auth(tmp_path: Path) -> None:
@@ -60,6 +61,63 @@ app.include_router(router, prefix="/api/v1")
     assert rate_ep.provenance.layer == DiscoveryLayer.TREE_SITTER
     assert rate_ep.provenance.file_path == "main.py"
     assert rate_ep.provenance.line_start is not None
+
+
+def test_fastapi_login_body_does_not_false_positive_auth(tmp_path: Path) -> None:
+    (tmp_path / "auth.py").write_text(
+        """
+from fastapi import APIRouter, Depends
+
+router = APIRouter(prefix="/auth")
+
+def get_db():
+    return None
+
+def get_current_user():
+    return {"id": 1}
+
+@router.post("/login")
+def login(db=Depends(get_db)):
+    token = create_access_token(subject="user")
+    return {"access_token": token}
+
+@router.get("/me")
+def me(user=Depends(get_current_user)):
+    return user
+""",
+        encoding="utf-8",
+    )
+
+    result = extract_api_from_ast(tmp_path)
+    by_id = {ep.id: ep for ep in result.endpoints}
+    assert by_id["POST:/auth/login"].auth.scheme == AuthSchemeType.NONE
+    assert by_id["GET:/auth/me"].auth.scheme == AuthSchemeType.BEARER_JWT
+
+    edges = infer_deterministic_edges(result.endpoints)
+    assert any(
+        e.source_endpoint_id == "POST:/auth/login"
+        and e.target_endpoint_id == "GET:/auth/me"
+        and e.edge_type == EdgeType.AUTH_PREREQUISITE
+        for e in edges
+    )
+
+
+def test_tsx_search_params_not_extracted_as_express_routes(tmp_path: Path) -> None:
+    pages = tmp_path / "frontend" / "src" / "pages"
+    pages.mkdir(parents=True)
+    (pages / "ExplorePage.tsx").write_text(
+        """
+export function ExplorePage({ searchParams }: { searchParams: URLSearchParams }) {
+  const q = searchParams.get("q");
+  const genre = searchParams.get("genre");
+  return <div>{q} {genre}</div>;
+}
+""",
+        encoding="utf-8",
+    )
+
+    result = extract_api_from_ast(tmp_path)
+    assert result.endpoints == []
 
 
 def test_extract_express_typescript_routes_and_interfaces(tmp_path: Path) -> None:
