@@ -12,6 +12,7 @@ from crucible import __version__
 from crucible.compiler.pipeline import run_compile_pipeline
 from crucible.config import get_settings
 from crucible.discovery.pipeline import run_discovery_pipeline
+from crucible.engine.orchestrator import run_hybrid_engine
 
 app = typer.Typer(
     name="crucible",
@@ -187,18 +188,102 @@ def compile(
 @app.command()
 def run(
     repo: Path = typer.Option(..., exists=True, file_okay=False, help="Path to target repository."),
-    target: str = typer.Option("http://localhost:8000", help="Running target base URL."),
-    agents: int = typer.Option(10, min=1, help="Number of concurrent live chaos agents."),
-    duration: str = typer.Option("60s", help="Background load duration (e.g., 30s, 2m)."),
+    target: str | None = typer.Option(None, help="Running target base URL (defaults to missions.json)."),
+    agents: int = typer.Option(10, min=1, help="Max concurrent live chaos agents."),
+    vus: int = typer.Option(10, min=1, help="Virtual users for background load."),
+    duration: str = typer.Option("30s", help="Background load duration (e.g., 15s, 1m)."),
+    no_llm: bool = typer.Option(False, help="Run deterministic chaos missions without adaptive LLM steps."),
+    skip_load: bool = typer.Option(False, help="Skip background load and run live chaos swarm only."),
+    python_load: bool = typer.Option(False, help="Force built-in async Python background load instead of k6."),
+    run_id: str | None = typer.Option(None, help="Optional custom run ID (defaults to UTC timestamp)."),
 ) -> None:
     """Stage 3: Run background deterministic load + live stateful chaos swarm."""
     settings = get_settings()
-    workspace = settings.ensure_workspace(repo)
+    load_desc = "skipped" if skip_load else f"{'python' if python_load else 'k6/auto'} (vus={vus}, duration={duration})"
     console.print(
-        f"[bold]Stage 3 — Hybrid Run[/bold] against {target} "
-        f"({agents} agents, duration={duration}, workspace={workspace})"
+        Panel.fit(
+            f"[bold]Stage 3 — Hybrid Execution Engine[/bold]\n"
+            f"Repo: {repo.resolve()}\n"
+            f"Target: {target or 'from missions.json'}\n"
+            f"Swarm Concurrency: {agents} | Background Load: {load_desc}\n"
+            f"Adaptive LLM: {'disabled' if no_llm else settings.llm_model}",
+            title="Crucible",
+        )
     )
-    console.print("[yellow]Hybrid execution engine will be wired in Milestone 4.[/yellow]")
+
+    try:
+        result = asyncio.run(
+            run_hybrid_engine(
+                repo,
+                target_override=target,
+                agents=agents,
+                vus=vus,
+                duration=duration,
+                use_llm=not no_llm,
+                skip_load=skip_load,
+                prefer_python_load=python_load,
+                run_id=run_id,
+                settings=settings,
+            )
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1)
+
+    s_table = Table(title=f"Chaos Agent Swarm Results ({len(result.agent_reports)} missions)")
+    s_table.add_column("Agent", style="cyan", no_wrap=True)
+    s_table.add_column("Mission", style="white", overflow="fold")
+    s_table.add_column("Attack", style="yellow", no_wrap=True)
+    s_table.add_column("Reqs", justify="right")
+    s_table.add_column("4xx", style="magenta", justify="right")
+    s_table.add_column("5xx", style="red", justify="right")
+    s_table.add_column("Net Err", style="red", justify="right")
+    s_table.add_column("Statuses", style="green", overflow="fold")
+
+    for rep in result.agent_reports:
+        statuses_str = ", ".join(f"{k}:{v}" for k, v in sorted(rep.status_counts.items())) or "-"
+        s_table.add_row(
+            rep.agent_id,
+            rep.mission_id,
+            rep.attack_type,
+            str(rep.total_requests),
+            str(rep.error_4xx_count),
+            str(rep.error_5xx_count),
+            str(rep.network_error_count),
+            statuses_str,
+        )
+    console.print(s_table)
+
+    if result.load_result is not None:
+        lr = result.load_result
+        l_table = Table(title=f"Background Load Summary ({lr.engine})")
+        l_table.add_column("Metric", style="cyan")
+        l_table.add_column("Value", style="white", justify="right")
+        l_table.add_row("Total Requests", str(lr.total_requests))
+        l_table.add_row("Throughput (RPS)", f"{lr.requests_per_second:.2f}")
+        l_table.add_row("Latency Avg / p50", f"{lr.avg_ms:.2f} ms / {lr.p50_ms:.2f} ms")
+        l_table.add_row("Latency p95 / p99", f"{lr.p95_ms:.2f} ms / {lr.p99_ms:.2f} ms")
+        l_table.add_row("Error Rate (4xx+5xx)", f"{lr.error_rate * 100:.2f}%")
+        l_table.add_row("5xx Rate", f"{lr.rate_5xx * 100:.2f}%")
+        l_table.add_row("Thresholds Breached", "YES" if lr.thresholds_breached else "no")
+        console.print(l_table)
+
+    console.print(
+        f"[bold]Run Summary:[/bold] "
+        f"run_id={result.run_id} | "
+        f"elapsed={result.duration_seconds:.2f}s | "
+        f"agent_reqs={result.total_agent_requests} | "
+        f"agent_5xx={result.total_agent_5xx} | "
+        f"agent_net_err={result.total_agent_network_errors}"
+    )
+
+    for note in result.notes:
+        console.print(f"[yellow]Note:[/yellow] {note}")
+
+    console.print(f"[green]Saved agent traces:[/green] {result.traces_path}")
+    if result.summary_path is not None:
+        console.print(f"[green]Saved load summary:[/green] {result.summary_path}")
+    console.print(f"[green]Saved run metadata:[/green] {result.meta_path}")
 
 
 @app.command()
