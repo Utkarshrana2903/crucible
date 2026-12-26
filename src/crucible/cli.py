@@ -514,5 +514,88 @@ def simulate(
         raise typer.Exit(code=1)
 
 
+
+
+@app.command("report")
+def report(
+    run_dir: Path = typer.Argument(..., exists=True, file_okay=False, dir_okay=True, help="Path to a Crucible simulation run directory (containing sim_manifest.json and traces.jsonl)."),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Output PDF file path (defaults to <run_dir>/<run_id>_audit_dossier.pdf)."),
+    max_entities: int = typer.Option(500, "--max-entities", help="Max entities rendered in the PDF index table (all entities remain in the embedded JSON ledger)."),
+    max_agents: int | None = typer.Option(None, "--max-agents", help="Optional cap on agents rendered in PDF pages (embedded JSON always keeps 100% of agents)."),
+) -> None:
+    """Generate a multi-page hybrid PDF Audit Dossier with an embedded machine-readable JSON ledger."""
+    from crucible.sim.audit_pdf import generate_audit_pdf
+
+    info = generate_audit_pdf(
+        run_dir,
+        output_pdf=output,
+        max_entities_in_pdf=max_entities,
+        max_agents_in_pdf=max_agents,
+    )
+    console.print(
+        f"[bold green]Generated Audit PDF:[/bold green] {info['pdf_path']}\n"
+        f"  Pages: {info['pages']} | Size: {info['size_mb']} MB | "
+        f"Actors: {info['total_actors']} | Actions: {info['total_actions']} | "
+        f"Distinct Entities: {info['distinct_entities']} | Attachment: {info['embedded_attachment']}"
+    )
+
+
+@app.command("query")
+def query_pdf(
+    pdf_path: Path = typer.Argument(..., exists=True, file_okay=True, dir_okay=False, help="Path to a Crucible Audit Dossier PDF."),
+    entity: str | None = typer.Option(None, "--entity", "-e", help="Search by entity title/name or ID (e.g. 'Interstellar', 'Seat B14', '2688')."),
+    agent: str | None = typer.Option(None, "--agent", "-a", help="Inspect a specific agent by actor_id, username, or display name (e.g. 'user_0234')."),
+    kind: str | None = typer.Option(None, "--kind", "-k", help="Filter by action kind (rate, review, watchlist_add, booking, order, event_log)."),
+    endpoint: str | None = typer.Option(None, "--endpoint", help="Filter actions whose endpoint_id contains this substring (e.g. '/ratings')."),
+    top: int = typer.Option(15, "--top", help="Number of top entities to display when no --entity or --agent filter is given."),
+) -> None:
+    """Query exact entity counts or per-agent activity directly from a Crucible PDF dossier."""
+    from crucible.sim.audit_pdf import query_audit_pdf
+
+    res = query_audit_pdf(
+        pdf_path,
+        entity=entity,
+        agent_id=agent,
+        action_kind=kind,
+        endpoint_contains=endpoint,
+        top_n=top,
+    )
+    mode = res["mode"]
+    if mode == "entity":
+        console.print(
+            f"[bold]Entity Query:[/bold] {res['query']} | "
+            f"[bold cyan]Unique Agents:[/bold cyan] {res['unique_agents']} | "
+            f"Total Actions: {res['total_actions']} | "
+            f"Avg Rating: {res['avg_rating']} | Breakdown: {res['by_action_kind']}"
+        )
+        for act in res["actions"][:25]:
+            det = act.get("details") or {}
+            console.print(
+                f"  - {act['actor_id']} ({act['display_name']}): {act['action_kind']} "
+                f"[{act['entity_id']}] {act['entity_label']} | {det}"
+            )
+    elif mode == "agent":
+        console.print(f"[bold]Agent Query:[/bold] {res['query']} | Matched: {res['count']}")
+        for ag in res["agents"]:
+            console.print(
+                f"  [bold cyan]{ag['actor_id']}[/bold cyan] ({ag['display_name']} | {ag['persona_id']} | db_id={ag['server_user_id']})"
+            )
+            for act in ag.get("actions", []):
+                console.print(
+                    f"    - {act['action_kind']} -> [{act['entity_id']}] {act['entity_label']} | {act.get('details')}"
+                )
+    else:
+        console.print(
+            f"[bold]Run {res['run_id']}[/bold] | Actors: {res['total_actors']} | "
+            f"Actions: {res['total_actions']} | Distinct Entities: {res['distinct_entities']}"
+        )
+        for idx, ent in enumerate(res["top_entities"], 1):
+            console.print(
+                f"  {idx:2d}. [{ent['entity_id']}] {ent['entity_label']} - "
+                f"{ent['unique_agents']} agents | avg_rating={ent['avg_rating']} (n={ent['rating_count']}) | "
+                f"reviews={ent['review_count']} | {ent['by_action_kind']}"
+            )
+
+
 if __name__ == "__main__":
     app()
