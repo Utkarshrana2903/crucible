@@ -13,13 +13,16 @@ from crucible.compiler.pipeline import run_compile_pipeline
 from crucible.config import get_settings
 from crucible.discovery.pipeline import run_discovery_pipeline
 from crucible.engine.orchestrator import run_hybrid_engine
+from crucible.sim.population import SimGuardrailError
+from crucible.sim.scheduler import parse_role_counts, run_simulation_pipeline
+from crucible.sim.schemas import SimTargetGuardrail
 from crucible.verifier.pipeline import run_verify_pipeline
 from crucible.verifier.schemas import CheckSeverity
 from crucible.verifier.universal_checks import UniversalCheckConfig
 
 app = typer.Typer(
     name="crucible",
-    help="Repo-agnostic Hybrid Traffic & Chaos Agent Swarm.",
+    help="Repo-agnostic Hybrid Traffic, Chaos & Multi-Role Simulation Engine.",
     no_args_is_help=True,
 )
 console = Console()
@@ -391,6 +394,118 @@ def verify(
         console.print(f"[green]Exported {len(result.reproducer_paths)} reproducer file(s) to:[/green] {result.reproducers_dir}")
 
     if strict and not report.passed:
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def simulate(
+    repo: Path = typer.Option(..., exists=True, file_okay=False, help="Path to target repository."),
+    target: str | None = typer.Option(None, help="Running target base URL (defaults to api_graph.json)."),
+    roles: str | None = typer.Option(
+        None, help="Population counts per role, e.g. 'user=50' or 'organizer=2,user=20'."
+    ),
+    concurrency: int = typer.Option(10, min=1, help="Max simultaneously active synthetic actors."),
+    rps: float = typer.Option(20.0, min=0.01, help="Global outgoing request-rate cap (requests/sec)."),
+    duration: str | None = typer.Option(None, help="Optional max simulation duration (e.g., 30s, 5m)."),
+    rounds: int = typer.Option(1, min=1, help="Workflow rounds per actor."),
+    seed: int = typer.Option(42, help="Deterministic RNG seed for reproducible behavior."),
+    llm_ratio: float = typer.Option(
+        0.0, min=0.0, max=1.0, help="Fraction of eligible high-level behavioral decisions using local LLM (default 0.0)."
+    ),
+    workflow: str | None = typer.Option(None, help="Optional specific workflow ID from workflows.yaml."),
+    max_accounts: int = typer.Option(500, min=1, help="Explicit synthetic account budget guardrail."),
+    allow_non_localhost: bool = typer.Option(
+        False, help="Explicit opt-in required to simulate against non-localhost targets."
+    ),
+    run_id: str | None = typer.Option(None, help="Optional run ID (reusing an existing ID resumes accounts idempotently)."),
+    cleanup: bool = typer.Option(True, "--cleanup/--no-cleanup", help="Invoke supported API DELETE endpoints on retirement."),
+    verify_run: bool = typer.Option(True, "--verify/--no-verify", help="Run Stage 4 crucible verify automatically on traces."),
+    verify_profiles: bool = typer.Option(False, help="Call each role's profile endpoint (/auth/me) to confirm session isolation."),
+    strict: bool = typer.Option(False, help="Exit with code 1 if verification reports CRITICAL/HIGH findings."),
+) -> None:
+    """Milestone 6: Spawn isolated multi-role populations and verify real API workflows."""
+    settings = get_settings()
+    try:
+        role_counts = parse_role_counts(roles) if roles is not None else None
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1)
+
+    guardrail = SimTargetGuardrail(
+        allow_non_localhost=allow_non_localhost,
+        max_total_accounts=max_accounts,
+    )
+
+    console.print(
+        Panel.fit(
+            f"[bold]Milestone 6 — Multi-Role World Simulation[/bold]\n"
+            f"Repo: {repo.resolve()}\n"
+            f"Target: {target or 'from api_graph.json'}\n"
+            f"Roles: {roles or 'default (10 primary actors)'}\n"
+            f"Controls: concurrency={concurrency} | rps={rps}/s | rounds={rounds} | duration={duration or 'unbounded'}\n"
+            f"Seed: {seed} | LLM Ratio: {llm_ratio:.2f} | Stage 4 Verify: {'on' if verify_run else 'off'}",
+            title="Crucible",
+        )
+    )
+
+    try:
+        result = asyncio.run(
+            run_simulation_pipeline(
+                repo,
+                role_counts=role_counts,
+                target_override=target,
+                concurrency=concurrency,
+                rps=rps,
+                duration=duration,
+                rounds=rounds,
+                seed=seed,
+                llm_ratio=llm_ratio,
+                workflow_id=workflow,
+                guardrail=guardrail,
+                run_id=run_id,
+                cleanup_via_api=cleanup,
+                verify=verify_run,
+                verify_profiles=verify_profiles,
+                settings=settings,
+            )
+        )
+    except (FileNotFoundError, SimGuardrailError, ValueError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1)
+
+    m = result.metrics
+    m_table = Table(title=f"Simulation Metrics ({result.run_id})")
+    m_table.add_column("Metric", style="cyan")
+    m_table.add_column("Value", style="white", justify="right")
+    m_table.add_row("Population (Auth / Retired / Failed)", f"{m.population_total} ({m.actors_authenticated} / {m.actors_retired} / {m.actors_failed})")
+    m_table.add_row("Peak Active Actors / Limit", f"{m.peak_active_actors} / {m.concurrency_limit}")
+    m_table.add_row("Requests / Achieved RPS (Cap)", f"{m.total_requests} / {m.achieved_rps:.2f} req/s (cap {m.rps_limit:.1f})")
+    m_table.add_row("Latency p50 / p95", f"{m.p50_ms:.2f} ms / {m.p95_ms:.2f} ms")
+    m_table.add_row("Workflows (Completed / Failed / Abandoned)", f"{m.workflows_completed} / {m.workflows_failed} / {m.workflows_abandoned}")
+    m_table.add_row("Action Failure Rate", f"{m.action_failure_rate * 100:.2f}% ({m.action_failed}/{m.action_total})")
+    m_table.add_row("WorldBus (Pub / Proc / Drop)", f"{m.world_bus.published_count} / {m.world_bus.processed_count} / {m.world_bus.dropped_count}")
+    if m.process_rss_mb is not None:
+        m_table.add_row("Process RSS", f"{m.process_rss_mb:.1f} MB")
+    console.print(m_table)
+
+    if result.verify_result is not None:
+        rep = result.verify_result.report
+        counts = rep.counts_by_severity
+        verdict_badge = "[bold green]PASSED[/bold green]" if rep.passed else "[bold red]FAILED[/bold red]"
+        console.print(
+            f"[bold]Stage 4 Verification:[/bold] {verdict_badge} | "
+            f"critical={counts['critical']} | high={counts['high']} | medium={counts['medium']} | "
+            f"reproducers={len(result.verify_result.reproducer_paths)}"
+        )
+        console.print(f"[green]Saved Markdown report:[/green] {result.verify_result.report_md_path}")
+
+    for note in result.notes:
+        console.print(f"[yellow]Note:[/yellow] {note}")
+
+    console.print(f"[green]Saved redacted traces:[/green] {result.traces_path}")
+    console.print(f"[green]Saved sim manifest:[/green] {result.manifest_path}")
+
+    if strict and result.verify_result is not None and not result.verify_result.report.passed:
         raise typer.Exit(code=1)
 
 
