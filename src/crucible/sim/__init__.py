@@ -37,6 +37,18 @@ from crucible.sim.schemas import (
     WorldEvent,
     WorldEventStatus,
 )
+from crucible.sim.workflows import (
+    WorkflowCatalog,
+    WorkflowEngine,
+    WorkflowExecutionResult,
+    WorkflowStepResult,
+    load_or_synthesize_workflows,
+    synthesize_default_workflows,
+)
+from crucible.sim.world_bus import (
+    WorldBus,
+    WorldBusStats,
+)
 
 __all__ = [
     "ActionMapping",
@@ -55,8 +67,14 @@ __all__ = [
     "SimGuardrailError",
     "SimRunManifest",
     "SimTargetGuardrail",
+    "WorkflowCatalog",
     "WorkflowDefinition",
+    "WorkflowEngine",
+    "WorkflowExecutionResult",
+    "WorkflowStepResult",
     "WorkflowStepSpec",
+    "WorldBus",
+    "WorldBusStats",
     "WorldEvent",
     "WorldEventStatus",
     "extract_catalog_items",
@@ -67,5 +85,7 @@ __all__ = [
     "extract_item_title",
     "infer_role_catalog",
     "load_or_infer_role_catalog",
+    "load_or_synthesize_workflows",
+    "synthesize_default_workflows",
     "validate_target_guardrail",
 ]

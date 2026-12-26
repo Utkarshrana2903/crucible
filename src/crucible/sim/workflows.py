@@ -1,0 +1,915 @@
+from __future__ import annotations
+
+import asyncio
+import re
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import yaml
+from pydantic import BaseModel, Field
+
+from crucible.compiler.journey_builder import synthesize_value_from_schema
+from crucible.core.graph_schema import (
+    CanonicalAPIGraph,
+    EdgeType,
+    EndpointNode,
+    HTTPMethod,
+    ParameterLocation,
+)
+from crucible.core.trace_schema import HTTPTraceEvent
+from crucible.engine.http_tools import CrucibleHTTPToolkit
+from crucible.sim.policy import (
+    BehavioralPolicyEngine,
+    extract_catalog_items,
+    extract_item_id,
+)
+from crucible.sim.population import ActorSession
+from crucible.sim.schemas import (
+    ActionMapping,
+    RoleCatalog,
+    WorkflowDefinition,
+    WorkflowStepSpec,
+    WorldEvent,
+)
+from crucible.sim.world_bus import WorldBus
+from crucible.verifier.invariant_runner import UnsafeExpressionError, safe_eval_expression
+
+ID_FIELD_HINTS: tuple[str, ...] = (
+    "movie_id",
+    "event_id",
+    "show_id",
+    "store_id",
+    "product_id",
+    "sku_id",
+    "order_id",
+    "delivery_id",
+    "booking_id",
+    "seat_id",
+    "item_id",
+    "id",
+)
+
+RATING_FIELD_HINTS: frozenset[str] = frozenset({"rating", "score", "stars", "vote"})
+QUANTITY_FIELD_HINTS: frozenset[str] = frozenset({"quantity", "qty", "seats", "seat_count", "ticket_count", "count"})
+REVIEW_FIELD_HINTS: frozenset[str] = frozenset({"review", "review_text", "comment", "notes", "content", "body", "text"})
+AUTH_OR_HEALTH_PREFIXES: tuple[str, ...] = ("/auth", "/login", "/register", "/health", "/ready", "/metrics")
+VERSION_SEG_RE = re.compile(r"^(api|v\d+)$", re.IGNORECASE)
+PARAM_SEG_RE = re.compile(r"^\{[^}]+\}$")
+
+
+class WorkflowStepResult(BaseModel):
+    """Outcome of executing one declarative workflow step for one actor."""
+
+    step_id: str
+    role: str
+    action: str
+    endpoint_id: str | None = None
+    succeeded: bool = False
+    skipped: bool = False
+    status_code: int | None = None
+    attempts: int = 0
+    error: str | None = None
+    hook_passed: bool | None = None
+    consumed_event_id: str | None = None
+    emitted_event_id: str | None = None
+
+
+class WorkflowExecutionResult(BaseModel):
+    """Summary of one actor's execution of its role steps in a workflow."""
+
+    workflow_id: str
+    actor_id: str
+    role: str
+    succeeded: bool = False
+    abandoned: bool = False
+    step_results: list[WorkflowStepResult] = Field(default_factory=list)
+    hook_failures: list[str] = Field(default_factory=list)
+
+
+class WorkflowCatalog(BaseModel):
+    """Collection of declarative workflows serialized to `.crucible/workflows.yaml`."""
+
+    schema_version: str = "1.0.0"
+    repo_name: str
+    workflows: list[WorkflowDefinition] = Field(default_factory=list)
+
+    def get_workflow(self, workflow_id: str) -> WorkflowDefinition | None:
+        for wf in self.workflows:
+            if wf.id == workflow_id:
+                return wf
+        return None
+
+    def save_yaml(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            yaml.safe_dump(self.model_dump(mode="json"), sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+        )
+
+    @classmethod
+    def load_yaml(cls, path: Path) -> WorkflowCatalog:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise ValueError(f"Invalid workflows.yaml format at {path}")
+        return cls.model_validate(raw)
+
+
+def _singularize_resource(segment: str) -> str:
+    clean = re.sub(r"[^a-zA-Z0-9]+", "_", segment.lower()).strip("_")
+    if clean.endswith("ies") and len(clean) > 4:
+        return clean[:-3] + "y"
+    if clean.endswith("s") and len(clean) > 2 and not clean.endswith("ss"):
+        return clean[:-1]
+    return clean
+
+
+def _resource_id_key_for_path(path: str) -> str | None:
+    segs = [
+        seg
+        for seg in path.strip("/").split("/")
+        if seg and not VERSION_SEG_RE.match(seg) and not PARAM_SEG_RE.match(seg)
+    ]
+    if not segs:
+        return None
+    # Pick the last resource-noun segment (skipping trailing action verbs like /accept or /pack)
+    verb_tails = {"accept", "reject", "pack", "pickup", "deliver", "complete", "cancel", "pay", "onboarding"}
+    for seg in reversed(segs):
+        if seg.lower() not in verb_tails:
+            return f"{_singularize_resource(seg)}_id"
+    return None
+
+
+def _is_auth_or_health_path(path: str) -> bool:
+    low = path.lower()
+    return any(tok in low for tok in AUTH_OR_HEALTH_PREFIXES)
+
+
+def synthesize_default_workflows(
+    graph: CanonicalAPIGraph,
+    role_catalog: RoleCatalog,
+) -> WorkflowCatalog:
+    """Auto-synthesize grounded default WorkflowDefinitions from api_graph.json + roles.yaml."""
+    workflows: list[WorkflowDefinition] = []
+    ep_by_id = {ep.id: ep for ep in graph.endpoints}
+
+    # Build a grounded single-role workflow for each role with non-auth actions
+    for role_name, role_def in role_catalog.roles.items():
+        role_actions = [
+            act
+            for act in role_catalog.actions_for_role(role_name)
+            if not _is_auth_or_health_path(act.path)
+        ]
+        if not role_actions:
+            continue
+
+        list_reads: list[ActionMapping] = []
+        detail_reads: list[ActionMapping] = []
+        writes: list[ActionMapping] = []
+        refresh_reads: list[ActionMapping] = []
+
+        for act in role_actions:
+            ep = ep_by_id.get(act.endpoint_id)
+            if ep is None:
+                continue
+            has_path_param = any(p.location == ParameterLocation.PATH for p in ep.parameters) or "{" in ep.path
+            if ep.method == HTTPMethod.GET:
+                if "recommend" in ep.path.lower() or "feed" in ep.path.lower():
+                    refresh_reads.append(act)
+                elif has_path_param:
+                    detail_reads.append(act)
+                else:
+                    list_reads.append(act)
+            elif ep.method in {HTTPMethod.POST, HTTPMethod.PUT, HTTPMethod.PATCH}:
+                writes.append(act)
+
+        steps: list[WorkflowStepSpec] = []
+        idx = 1
+
+        # 1. Browse catalog/list endpoint first to ground actor memory in live items
+        for act in list_reads[:2]:
+            steps.append(
+                WorkflowStepSpec(
+                    step_id=f"s{idx}_{act.action_id}",
+                    role=role_name,
+                    action=act.action_id,
+                    expected_statuses=[200],
+                    on_failure="skip",
+                )
+            )
+            idx += 1
+
+        # 2. Optional detail view on selected item
+        if detail_reads:
+            act = detail_reads[0]
+            steps.append(
+                WorkflowStepSpec(
+                    step_id=f"s{idx}_{act.action_id}",
+                    role=role_name,
+                    action=act.action_id,
+                    expected_statuses=[200],
+                    on_failure="skip",
+                )
+            )
+            idx += 1
+
+        # 3. Core write actions (e.g., submit rating, place order, create event)
+        for act in writes[:2]:
+            steps.append(
+                WorkflowStepSpec(
+                    step_id=f"s{idx}_{act.action_id}",
+                    role=role_name,
+                    action=act.action_id,
+                    expected_statuses=[200, 201, 204],
+                    on_failure="skip",
+                )
+            )
+            idx += 1
+
+        # 4. Refresh personalized feed/recommendations if discovered
+        for act in refresh_reads[:1]:
+            steps.append(
+                WorkflowStepSpec(
+                    step_id=f"s{idx}_{act.action_id}",
+                    role=role_name,
+                    action=act.action_id,
+                    expected_statuses=[200],
+                    on_failure="skip",
+                )
+            )
+            idx += 1
+
+        if steps:
+            workflows.append(
+                WorkflowDefinition(
+                    id=f"wf_{role_name}_core",
+                    name=f"{role_name.title()} Core Journey",
+                    description=f"Auto-synthesized grounded workflow for role '{role_name}'.",
+                    roles=[role_name],
+                    steps=steps,
+                    approved=True,
+                )
+            )
+
+    # Also synthesize a cross-role workflow if DataFlowEdges connect distinct specialized roles
+    action_by_ep = {act.endpoint_id: act for act in role_catalog.actions.values()}
+    cross_steps: list[WorkflowStepSpec] = []
+    cross_roles: list[str] = []
+    seen_pairs: set[tuple[str, str]] = set()
+    step_num = 1
+
+    for edge in graph.edges:
+        if edge.edge_type not in {EdgeType.PRODUCES_VALUE, EdgeType.STATE_PRECONDITION}:
+            continue
+        src_act = action_by_ep.get(edge.source_endpoint_id)
+        tgt_act = action_by_ep.get(edge.target_endpoint_id)
+        if src_act is None or tgt_act is None:
+            continue
+        if _is_auth_or_health_path(src_act.path) or _is_auth_or_health_path(tgt_act.path):
+            continue
+        src_role = src_act.roles[0] if src_act.roles else None
+        tgt_role = tgt_act.roles[0] if tgt_act.roles else None
+        if not src_role or not tgt_role or src_role == tgt_role:
+            continue
+        if (src_act.action_id, tgt_act.action_id) in seen_pairs:
+            continue
+        seen_pairs.add((src_act.action_id, tgt_act.action_id))
+
+        event_name = f"{src_act.action_id}_completed"
+        cross_steps.append(
+            WorkflowStepSpec(
+                step_id=f"cx{step_num}_{src_act.action_id}",
+                role=src_role,
+                action=src_act.action_id,
+                emits_event=event_name,
+                expected_statuses=[200, 201, 204],
+                on_failure="abort",
+            )
+        )
+        step_num += 1
+        cross_steps.append(
+            WorkflowStepSpec(
+                step_id=f"cx{step_num}_{tgt_act.action_id}",
+                role=tgt_role,
+                action=tgt_act.action_id,
+                waits_for_event=event_name,
+                expected_statuses=[200, 201, 204],
+                on_failure="abort",
+            )
+        )
+        step_num += 1
+        for r in (src_role, tgt_role):
+            if r not in cross_roles:
+                cross_roles.append(r)
+
+    if cross_steps:
+        workflows.append(
+            WorkflowDefinition(
+                id="wf_cross_role_handoff",
+                name="Cross-Role State Handoff",
+                description="Auto-synthesized cross-role workflow connected via WorldBus events.",
+                roles=cross_roles,
+                steps=cross_steps,
+                approved=True,
+            )
+        )
+
+    return WorkflowCatalog(repo_name=graph.metadata.repo_name, workflows=workflows)
+
+
+def load_or_synthesize_workflows(
+    graph: CanonicalAPIGraph,
+    role_catalog: RoleCatalog,
+    workflows_path: Path,
+    *,
+    force_refresh: bool = False,
+) -> WorkflowCatalog:
+    """Load `.crucible/workflows.yaml` if present, otherwise synthesize and save defaults."""
+    if workflows_path.is_file() and not force_refresh:
+        return WorkflowCatalog.load_yaml(workflows_path)
+    catalog = synthesize_default_workflows(graph, role_catalog)
+    catalog.save_yaml(workflows_path)
+    return catalog
+
+
+class WorkflowEngine:
+    """Executes declarative single- and multi-role workflows through real target APIs."""
+
+    def __init__(
+        self,
+        *,
+        graph: CanonicalAPIGraph,
+        role_catalog: RoleCatalog,
+        toolkit: CrucibleHTTPToolkit,
+        policy: BehavioralPolicyEngine,
+        world_bus: WorldBus,
+    ) -> None:
+        self.graph = graph
+        self.role_catalog = role_catalog
+        self.toolkit = toolkit
+        self.policy = policy
+        self.world_bus = world_bus
+
+    def _resolve_action_and_endpoint(
+        self,
+        step: WorkflowStepSpec,
+    ) -> tuple[ActionMapping | None, EndpointNode | None]:
+        action = self.role_catalog.actions.get(step.action)
+        if action is not None:
+            return action, self.graph.get_endpoint(action.endpoint_id)
+
+        # Fallback: allow specifying endpoint_id directly in step.action
+        ep = self.graph.get_endpoint(step.action)
+        if ep is not None:
+            for mapped in self.role_catalog.actions.values():
+                if mapped.endpoint_id == ep.id:
+                    return mapped, ep
+            return None, ep
+        return None, None
+
+    def _build_eval_context(
+        self,
+        session: ActorSession,
+        *,
+        consumed_event: WorldEvent | None = None,
+        http_event: HTTPTraceEvent | None = None,
+    ) -> dict[str, Any]:
+        ctx: dict[str, Any] = {
+            "vars": dict(session.memory.variables),
+            "actor": {
+                "actor_id": session.actor_id,
+                "role": session.role,
+                "persona_id": session.record.persona_id,
+                "traits": dict(session.record.traits),
+                "preferences": dict(session.record.preferences),
+            },
+            "selected_item": session.memory.get_var("selected_item"),
+            "event": consumed_event.model_dump() if consumed_event is not None else {},
+            "event_payload": dict(consumed_event.payload) if consumed_event is not None else {},
+        }
+        if http_event is not None:
+            ctx["status"] = http_event.status_code
+            ctx["body"] = http_event.response_body
+            ctx["latency_ms"] = http_event.latency_ms
+        return ctx
+
+    def _lookup_live_value(
+        self,
+        field_name: str,
+        session: ActorSession,
+        consumed_event: WorldEvent | None,
+    ) -> Any:
+        # 1. Consumed WorldEvent payload takes highest precedence (cross-role handoff!)
+        if consumed_event is not None and field_name in consumed_event.payload:
+            return consumed_event.payload[field_name]
+
+        # 2. Actor session memory
+        if session.memory.has_var(field_name):
+            return session.memory.get_var(field_name)
+
+        # 3. Selected live catalog item
+        selected = session.memory.get_var("selected_item")
+        if isinstance(selected, dict):
+            if field_name in selected and selected[field_name] is not None:
+                return selected[field_name]
+            if field_name.endswith("_id") or field_name == "id":
+                item_id = extract_item_id(selected)
+                if item_id is not None:
+                    return item_id
+
+        # 4. Generic fallback from consumed event or memory selected_item_id
+        if field_name.endswith("_id") or field_name == "id":
+            if consumed_event is not None and consumed_event.payload.get("id") is not None:
+                return consumed_event.payload["id"]
+            if session.memory.has_var("selected_item_id"):
+                return session.memory.get_var("selected_item_id")
+
+        return None
+
+    def _coerce_type(self, value: Any, prop_schema: dict[str, Any] | None) -> Any:
+        if not isinstance(prop_schema, dict) or value is None:
+            return value
+        target_type = prop_schema.get("type")
+        try:
+            if target_type == "integer" and not isinstance(value, bool):
+                return int(value)
+            if target_type == "number" and not isinstance(value, bool):
+                return float(value)
+            if target_type == "string" and not isinstance(value, str):
+                return str(value)
+        except (TypeError, ValueError):
+            return value
+        return value
+
+    def _bind_schema_object(
+        self,
+        schema: dict[str, Any],
+        session: ActorSession,
+        consumed_event: WorldEvent | None,
+    ) -> dict[str, Any]:
+        base = synthesize_value_from_schema(schema)
+        body: dict[str, Any] = dict(base) if isinstance(base, dict) else {}
+        props = schema.get("properties")
+        if not isinstance(props, dict):
+            return body
+
+        selected = session.memory.get_var("selected_item")
+        selected_dict = selected if isinstance(selected, dict) else {}
+        last_rating: float = 4.0
+
+        for field_name, prop_schema in props.items():
+            low = field_name.lower()
+            p_schema = prop_schema if isinstance(prop_schema, dict) else {}
+
+            # Nested list of objects (e.g. onboarding ratings or cart line items)
+            if p_schema.get("type") == "array" and isinstance(p_schema.get("items"), dict):
+                item_schema = p_schema["items"]
+                if item_schema.get("type") == "object":
+                    body[field_name] = [self._bind_schema_object(item_schema, session, consumed_event)]
+                    continue
+
+            # Policy-driven ratings
+            if low in RATING_FIELD_HINTS and p_schema.get("type") in {"number", "integer", None}:
+                min_r = float(p_schema.get("minimum", 1.0))
+                max_r = float(p_schema.get("maximum", 5.0))
+                step = 1.0 if p_schema.get("type") == "integer" else 0.5
+                dec = self.policy.choose_rating(
+                    session.record,
+                    selected_dict,
+                    min_rating=min_r,
+                    max_rating=max_r,
+                    step=step,
+                )
+                last_rating = float(dec.value)
+                body[field_name] = self._coerce_type(dec.value, p_schema)
+                continue
+
+            # Policy-driven quantities / ticket counts
+            if low in QUANTITY_FIELD_HINTS and p_schema.get("type") in {"integer", "number", None}:
+                min_q = int(p_schema.get("minimum", 1))
+                max_q = int(min(p_schema.get("maximum", 4), 6))
+                dec = self.policy.choose_quantity(
+                    session.record,
+                    selected_dict,
+                    min_qty=max(1, min_q),
+                    max_qty=max(1, max_q),
+                )
+                body[field_name] = self._coerce_type(dec.value, p_schema)
+                continue
+
+            # Policy-driven review / comment text
+            if low in REVIEW_FIELD_HINTS and p_schema.get("type") in {"string", None}:
+                dec = self.policy.generate_review_text(session.record, selected_dict, last_rating)
+                body[field_name] = dec.value
+                continue
+
+            # Live IDs & cross-role payload bindings
+            live_val = self._lookup_live_value(field_name, session, consumed_event)
+            if live_val is not None:
+                body[field_name] = self._coerce_type(live_val, p_schema)
+                continue
+
+        return body
+
+    def _build_request_inputs(
+        self,
+        ep: EndpointNode,
+        session: ActorSession,
+        consumed_event: WorldEvent | None,
+    ) -> tuple[dict[str, Any], dict[str, Any], Any]:
+        path_params: dict[str, Any] = {}
+        query_params: dict[str, Any] = {}
+
+        # Extract any {param} placeholders directly from path as well as ep.parameters
+        path_param_names = re.findall(r"\{([^}]+)\}", ep.path)
+        param_specs = {p.name: p for p in ep.parameters}
+
+        for pname in path_param_names:
+            spec = param_specs.get(pname)
+            live = self._lookup_live_value(pname, session, consumed_event)
+            if live is not None:
+                path_params[pname] = self._coerce_type(live, spec.json_schema if spec else None)
+            elif spec is not None and spec.example is not None:
+                path_params[pname] = spec.example
+            else:
+                path_params[pname] = synthesize_value_from_schema(
+                    spec.json_schema if spec else {"type": "integer"},
+                    field_name=pname,
+                )
+
+        for p in ep.parameters:
+            if p.location != ParameterLocation.QUERY:
+                continue
+            if p.name in {"limit", "page_size", "per_page"}:
+                query_params[p.name] = 20
+            elif p.required:
+                live = self._lookup_live_value(p.name, session, consumed_event)
+                if live is not None:
+                    query_params[p.name] = live
+                elif p.example is not None:
+                    query_params[p.name] = p.example
+                else:
+                    query_params[p.name] = synthesize_value_from_schema(p.json_schema, field_name=p.name)
+
+        body: Any = None
+        if ep.method in {HTTPMethod.POST, HTTPMethod.PUT, HTTPMethod.PATCH}:
+            if isinstance(ep.request_body_schema, dict):
+                body = self._bind_schema_object(ep.request_body_schema, session, consumed_event)
+            elif consumed_event is not None and consumed_event.payload:
+                body = dict(consumed_event.payload)
+            else:
+                body = {}
+
+        return path_params, query_params, body
+
+    def _extract_response_state(
+        self,
+        ep: EndpointNode,
+        session: ActorSession,
+        http_event: HTTPTraceEvent,
+    ) -> dict[str, Any]:
+        """Ground actor memory from live API response and build emitted WorldEvent payload."""
+        emitted_payload: dict[str, Any] = {}
+        resp_body = http_event.response_body
+
+        # 1. Catalog/list response -> select a persona-aligned item
+        catalog_items = extract_catalog_items(resp_body)
+        if catalog_items:
+            session.memory.set_var("last_catalog", catalog_items)
+            visited = set(session.memory.get_var("visited_item_ids", []))
+            decision = self.policy.select_item(session.record, catalog_items, exclude_ids=visited)
+            chosen = decision.value
+            if isinstance(chosen, dict):
+                session.memory.set_var("selected_item", chosen)
+                item_id = extract_item_id(chosen)
+                if item_id is not None:
+                    session.memory.set_var("selected_item_id", item_id)
+                    visited.add(item_id)
+                    session.memory.set_var("visited_item_ids", list(visited))
+                    emitted_payload["id"] = item_id
+                    res_key = _resource_id_key_for_path(ep.path)
+                    if res_key:
+                        session.memory.set_var(res_key, item_id)
+                        emitted_payload[res_key] = item_id
+                for id_key in ID_FIELD_HINTS:
+                    if chosen.get(id_key) is not None:
+                        session.memory.set_var(id_key, chosen[id_key])
+                        emitted_payload[id_key] = chosen[id_key]
+            return emitted_payload
+
+        # 2. Single-object response -> extract IDs & domain fields
+        if isinstance(resp_body, dict):
+            primary_id = extract_item_id(resp_body)
+            res_key = _resource_id_key_for_path(ep.path)
+            if primary_id is not None:
+                emitted_payload["id"] = primary_id
+                if res_key:
+                    session.memory.set_var(res_key, primary_id)
+                    emitted_payload[res_key] = primary_id
+
+            for id_key in ID_FIELD_HINTS:
+                if resp_body.get(id_key) is not None:
+                    session.memory.set_var(id_key, resp_body[id_key])
+                    emitted_payload[id_key] = resp_body[id_key]
+
+            for k, v in resp_body.items():
+                if isinstance(v, (str, int, float, bool)) and k.lower() not in {"access_token", "token", "jwt", "password"}:
+                    emitted_payload.setdefault(k, v)
+
+            # Track created resource if a matching DELETE endpoint exists for cleanup accounting
+            if ep.method == HTTPMethod.POST and primary_id is not None:
+                del_ep = self._find_delete_endpoint_for(ep.path)
+                record_entry: dict[str, Any] = {
+                    "endpoint_id": ep.id,
+                    "resource_id": primary_id,
+                }
+                if del_ep is not None:
+                    del_path = re.sub(r"\{[^}]+\}", str(primary_id), del_ep.path, count=1)
+                    record_entry["delete_endpoint_id"] = del_ep.id
+                    record_entry["delete_path"] = del_path
+                session.record.created_resources.append(record_entry)
+
+        return emitted_payload
+
+    def _find_delete_endpoint_for(self, create_path: str) -> EndpointNode | None:
+        base = create_path.rstrip("/")
+        for ep in self.graph.endpoints:
+            if ep.method != HTTPMethod.DELETE:
+                continue
+            if ep.path.startswith(base + "/{") and ep.path.endswith("}"):
+                return ep
+        return None
+
+    async def run_role_workflow(
+        self,
+        workflow: WorkflowDefinition,
+        session: ActorSession,
+        *,
+        event_timeout: float = 5.0,
+        respect_abandonment: bool = False,
+        correlation_id: str | None = None,
+    ) -> WorkflowExecutionResult:
+        """Execute all declarative steps in `workflow` assigned to `session.role`."""
+        result = WorkflowExecutionResult(
+            workflow_id=workflow.id,
+            actor_id=session.actor_id,
+            role=session.role,
+            succeeded=True,
+        )
+        role_steps = [s for s in workflow.steps if s.role == session.role]
+        if not role_steps:
+            return result
+
+        self.policy.ensure_preferences(session.record)
+        session.mark_active()
+        active_corr_id = correlation_id or f"corr_{uuid4().hex[:10]}"
+        steps_executed = 0
+
+        for step in role_steps:
+            if respect_abandonment and steps_executed > 0:
+                last_lat = float(session.memory.recent_history[-1].get("latency_ms", 0.0)) if session.memory.recent_history else 0.0
+                cont = self.policy.decide_continue_session(
+                    session.record,
+                    steps_taken=steps_executed,
+                    consecutive_errors=session.memory.consecutive_errors,
+                    last_latency_ms=last_lat,
+                )
+                if not cont.value:
+                    result.abandoned = True
+                    break
+
+            consumed_event: WorldEvent | None = None
+            if step.waits_for_event:
+                consumed_event = await self.world_bus.consume(
+                    step.waits_for_event,
+                    consumer_id=session.actor_id,
+                    timeout=event_timeout,
+                )
+                if consumed_event is None:
+                    step_res = WorkflowStepResult(
+                        step_id=step.step_id,
+                        role=step.role,
+                        action=step.action,
+                        succeeded=False,
+                        skipped=(step.on_failure == "skip"),
+                        error=f"Timed out waiting for WorldEvent '{step.waits_for_event}'",
+                    )
+                    result.step_results.append(step_res)
+                    if step.on_failure == "skip":
+                        continue
+                    result.succeeded = False
+                    break
+
+                active_corr_id = consumed_event.correlation_id or active_corr_id
+                for k, v in consumed_event.payload.items():
+                    session.memory.set_var(k, v)
+
+            # Evaluate preconditions via Stage 4 AST sandbox
+            precond_failed: str | None = None
+            if step.preconditions:
+                pre_ctx = self._build_eval_context(session, consumed_event=consumed_event)
+                for expr in step.preconditions:
+                    try:
+                        passed = bool(safe_eval_expression(expr, pre_ctx))
+                    except (UnsafeExpressionError, Exception) as exc:
+                        passed = False
+                        precond_failed = f"Precondition '{expr}' error: {exc}"
+                        break
+                    if not passed:
+                        precond_failed = f"Precondition failed: {expr}"
+                        break
+
+            if precond_failed is not None:
+                if consumed_event is not None:
+                    self.world_bus.expire(consumed_event)
+                step_res = WorkflowStepResult(
+                    step_id=step.step_id,
+                    role=step.role,
+                    action=step.action,
+                    succeeded=False,
+                    skipped=(step.on_failure == "skip"),
+                    error=precond_failed,
+                    consumed_event_id=consumed_event.event_id if consumed_event else None,
+                )
+                result.step_results.append(step_res)
+                if step.on_failure == "skip":
+                    continue
+                result.succeeded = False
+                break
+
+            _action, ep = self._resolve_action_and_endpoint(step)
+            if ep is None:
+                if consumed_event is not None:
+                    self.world_bus.expire(consumed_event)
+                step_res = WorkflowStepResult(
+                    step_id=step.step_id,
+                    role=step.role,
+                    action=step.action,
+                    succeeded=False,
+                    skipped=(step.on_failure == "skip"),
+                    error=f"Action '{step.action}' did not resolve to any endpoint in api_graph.json",
+                    consumed_event_id=consumed_event.event_id if consumed_event else None,
+                )
+                result.step_results.append(step_res)
+                if step.on_failure == "skip":
+                    continue
+                result.succeeded = False
+                break
+
+            max_attempts = (1 + step.max_retries) if step.on_failure == "retry" else 1
+            http_event: HTTPTraceEvent | None = None
+            attempts = 0
+            step_ok = False
+
+            for attempt in range(1, max_attempts + 1):
+                attempts = attempt
+                path_params, query_params, body = self._build_request_inputs(ep, session, consumed_event)
+                headers = {"Content-Type": "application/json"} if body is not None else None
+                http_event = await self.toolkit.execute_request(
+                    method=ep.method,
+                    path=ep.path,
+                    memory=session.memory,
+                    endpoint_id=ep.id,
+                    auth_scheme=ep.auth.scheme,
+                    headers=headers,
+                    path_params=path_params,
+                    query_params=query_params,
+                    body=body,
+                    agent_thought=(
+                        f"[sim:{workflow.id}:{step.step_id}] role={session.role} "
+                        f"action={step.action} attempt={attempt}/{max_attempts}"
+                    ),
+                )
+                steps_executed += 1
+                if http_event.status_code is not None and http_event.status_code in step.expected_statuses:
+                    step_ok = True
+                    break
+                if attempt < max_attempts:
+                    await asyncio.sleep(0.02 * attempt)
+
+            if not step_ok or http_event is None:
+                if consumed_event is not None:
+                    self.world_bus.expire(consumed_event)
+                step_res = WorkflowStepResult(
+                    step_id=step.step_id,
+                    role=step.role,
+                    action=step.action,
+                    endpoint_id=ep.id,
+                    succeeded=False,
+                    skipped=(step.on_failure == "skip"),
+                    status_code=http_event.status_code if http_event else None,
+                    attempts=attempts,
+                    error=(
+                        f"Unexpected status={http_event.status_code if http_event else None} "
+                        f"(expected {step.expected_statuses}), error={http_event.error if http_event else None}"
+                    ),
+                    consumed_event_id=consumed_event.event_id if consumed_event else None,
+                )
+                result.step_results.append(step_res)
+                if step.on_failure == "skip":
+                    continue
+                result.succeeded = False
+                break
+
+            # Ground actor memory from live API response
+            emitted_payload = self._extract_response_state(ep, session, http_event)
+
+            # Evaluate optional verification hook via Stage 4 AST sandbox
+            hook_passed: bool | None = None
+            if step.verification_hook:
+                hook_ctx = self._build_eval_context(
+                    session,
+                    consumed_event=consumed_event,
+                    http_event=http_event,
+                )
+                try:
+                    hook_passed = bool(safe_eval_expression(step.verification_hook, hook_ctx))
+                except (UnsafeExpressionError, Exception) as exc:
+                    hook_passed = False
+                    result.hook_failures.append(
+                        f"{step.step_id}: hook '{step.verification_hook}' error: {exc}"
+                    )
+                else:
+                    if not hook_passed:
+                        result.hook_failures.append(
+                            f"{step.step_id}: hook failed: {step.verification_hook}"
+                        )
+
+            # Publish WorldEvent ONLY after real target API call succeeded
+            emitted_event_id: str | None = None
+            if step.emits_event:
+                merged_payload = dict(consumed_event.payload) if consumed_event else {}
+                merged_payload.update(emitted_payload)
+                pub_corr = str(
+                    merged_payload.get("order_id")
+                    or merged_payload.get("event_id")
+                    or merged_payload.get("id")
+                    or active_corr_id
+                )
+                published = await self.world_bus.publish(
+                    event_type=step.emits_event,
+                    producer_id=session.actor_id,
+                    producer_role=session.role,
+                    correlation_id=pub_corr,
+                    payload=merged_payload,
+                )
+                emitted_event_id = published.event_id
+
+            if consumed_event is not None:
+                self.world_bus.ack(consumed_event)
+
+            step_succeeded = hook_passed is not False
+            if not step_succeeded:
+                result.succeeded = False
+
+            result.step_results.append(
+                WorkflowStepResult(
+                    step_id=step.step_id,
+                    role=step.role,
+                    action=step.action,
+                    endpoint_id=ep.id,
+                    succeeded=step_succeeded,
+                    status_code=http_event.status_code,
+                    attempts=attempts,
+                    hook_passed=hook_passed,
+                    consumed_event_id=consumed_event.event_id if consumed_event else None,
+                    emitted_event_id=emitted_event_id,
+                )
+            )
+            if not step_succeeded and step.on_failure == "abort":
+                break
+
+        if result.succeeded:
+            session.mark_completed()
+        else:
+            session.mark_failed(f"Workflow '{workflow.id}' failed.")
+        return result
+
+    async def run_multi_role_workflow(
+        self,
+        workflow: WorkflowDefinition,
+        sessions_by_role: dict[str, list[ActorSession]],
+        *,
+        event_timeout: float = 5.0,
+    ) -> list[WorkflowExecutionResult]:
+        """Run all participating role actors concurrently, coordinating handoffs via WorldBus."""
+        tasks: list[asyncio.Task[WorkflowExecutionResult]] = []
+        participating_roles = workflow.roles or list(
+            dict.fromkeys(step.role for step in workflow.steps)
+        )
+
+        for role_name in participating_roles:
+            for session in sessions_by_role.get(role_name, []):
+                tasks.append(
+                    asyncio.create_task(
+                        self.run_role_workflow(
+                            workflow,
+                            session,
+                            event_timeout=event_timeout,
+                        )
+                    )
+                )
+
+        if not tasks:
+            return []
+        return list(await asyncio.gather(*tasks))
