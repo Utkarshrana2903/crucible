@@ -242,8 +242,13 @@ def _get_process_rss_mb() -> float | None:
 
             counters = _ProcessMemoryCounters()
             counters.cb = ctypes.sizeof(_ProcessMemoryCounters)
-            handle = ctypes.windll.kernel32.GetCurrentProcess()
-            if ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = ctypes.c_void_p
+            handle = k32.GetCurrentProcess()
+            get_mem = getattr(k32, "K32GetProcessMemoryInfo", ctypes.windll.psapi.GetProcessMemoryInfo)
+            get_mem.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong]
+            get_mem.restype = ctypes.c_int
+            if get_mem(handle, ctypes.byref(counters), counters.cb):
                 return round(counters.WorkingSetSize / (1024 * 1024), 2)
             return None
 
@@ -697,7 +702,7 @@ async def run_simulation_pipeline(
     sorted_lat = sorted(toolkit.latencies_ms)
     action_total = sum(len(r.step_results) for r in workflow_results)
     action_failed = sum(
-        1 for r in workflow_results for s in r.step_results if not s.succeeded and not s.skipped
+        1 for r in workflow_results for s in r.step_results if not s.succeeded
     )
     hook_failures = sum(len(r.hook_failures) for r in workflow_results)
 
