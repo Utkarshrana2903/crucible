@@ -53,7 +53,9 @@ ID_FIELD_HINTS: tuple[str, ...] = (
 RATING_FIELD_HINTS: frozenset[str] = frozenset({"rating", "score", "stars", "vote"})
 QUANTITY_FIELD_HINTS: frozenset[str] = frozenset({"quantity", "qty", "seats", "seat_count", "ticket_count", "count"})
 REVIEW_FIELD_HINTS: frozenset[str] = frozenset({"review", "review_text", "comment", "notes", "content", "body", "text"})
-AUTH_OR_HEALTH_PREFIXES: tuple[str, ...] = ("/auth", "/login", "/register", "/health", "/ready", "/metrics")
+AUTH_OR_HEALTH_PREFIXES: tuple[str, ...] = ("/auth", "/login", "/register", "/health", "/ready", "/metrics", "/media/", "/proxy/", "/static/", "/assets/")
+CATALOG_READ_PRIORITY: tuple[str, ...] = ("/movies", "/products", "/stores", "/shows", "/catalog", "/items", "/events")
+CORE_WRITE_PRIORITY: tuple[str, ...] = ("/ratings", "/reviews", "/bookings", "/orders", "/cart", "/watchlist")
 VERSION_SEG_RE = re.compile(r"^(api|v\d+)$", re.IGNORECASE)
 PARAM_SEG_RE = re.compile(r"^\{[^}]+\}$")
 
@@ -185,6 +187,16 @@ def synthesize_default_workflows(
 
         steps: list[WorkflowStepSpec] = []
         idx = 1
+
+        def _priority_rank(act: ActionMapping, keywords: tuple[str, ...]) -> tuple[int, str]:
+            low = act.path.lower()
+            for idx_k, kw in enumerate(keywords):
+                if kw in low:
+                    return (idx_k, low)
+            return (len(keywords), low)
+
+        list_reads.sort(key=lambda a: _priority_rank(a, CATALOG_READ_PRIORITY))
+        writes.sort(key=lambda a: _priority_rank(a, CORE_WRITE_PRIORITY))
 
         # 1. Browse catalog/list endpoint first to ground actor memory in live items
         for act in list_reads[:2]:
@@ -343,12 +355,14 @@ class WorkflowEngine:
         toolkit: CrucibleHTTPToolkit,
         policy: BehavioralPolicyEngine,
         world_bus: WorldBus,
+        intelligence: Any | None = None,
     ) -> None:
         self.graph = graph
         self.role_catalog = role_catalog
         self.toolkit = toolkit
         self.policy = policy
         self.world_bus = world_bus
+        self.intelligence = intelligence
 
     def _resolve_action_and_endpoint(
         self,
@@ -441,7 +455,7 @@ class WorkflowEngine:
             return value
         return value
 
-    def _bind_schema_object(
+    async def _bind_schema_object(
         self,
         schema: dict[str, Any],
         session: ActorSession,
@@ -465,7 +479,7 @@ class WorkflowEngine:
             if p_schema.get("type") == "array" and isinstance(p_schema.get("items"), dict):
                 item_schema = p_schema["items"]
                 if item_schema.get("type") == "object":
-                    body[field_name] = [self._bind_schema_object(item_schema, session, consumed_event)]
+                    body[field_name] = [await self._bind_schema_object(item_schema, session, consumed_event)]
                     continue
 
             # Policy-driven ratings
@@ -499,7 +513,10 @@ class WorkflowEngine:
 
             # Policy-driven review / comment text
             if low in REVIEW_FIELD_HINTS and p_schema.get("type") in {"string", None}:
-                dec = self.policy.generate_review_text(session.record, selected_dict, last_rating)
+                if self.intelligence is not None:
+                    dec = await self.intelligence.generate_review_text(session.record, selected_dict, last_rating)
+                else:
+                    dec = self.policy.generate_review_text(session.record, selected_dict, last_rating)
                 body[field_name] = dec.value
                 continue
 
@@ -511,7 +528,7 @@ class WorkflowEngine:
 
         return body
 
-    def _build_request_inputs(
+    async def _build_request_inputs(
         self,
         ep: EndpointNode,
         session: ActorSession,
@@ -554,7 +571,7 @@ class WorkflowEngine:
         body: Any = None
         if ep.method in {HTTPMethod.POST, HTTPMethod.PUT, HTTPMethod.PATCH}:
             if isinstance(ep.request_body_schema, dict):
-                body = self._bind_schema_object(ep.request_body_schema, session, consumed_event)
+                body = await self._bind_schema_object(ep.request_body_schema, session, consumed_event)
             elif consumed_event is not None and consumed_event.payload:
                 body = dict(consumed_event.payload)
             else:
@@ -562,7 +579,7 @@ class WorkflowEngine:
 
         return path_params, query_params, body
 
-    def _extract_response_state(
+    async def _extract_response_state(
         self,
         ep: EndpointNode,
         session: ActorSession,
@@ -577,7 +594,10 @@ class WorkflowEngine:
         if catalog_items:
             session.memory.set_var("last_catalog", catalog_items)
             visited = set(session.memory.get_var("visited_item_ids", []))
-            decision = self.policy.select_item(session.record, catalog_items, exclude_ids=visited)
+            if self.intelligence is not None:
+                decision = await self.intelligence.select_item(session.record, catalog_items, exclude_ids=visited)
+            else:
+                decision = self.policy.select_item(session.record, catalog_items, exclude_ids=visited)
             chosen = decision.value
             if isinstance(chosen, dict):
                 session.memory.set_var("selected_item", chosen)
@@ -763,7 +783,7 @@ class WorkflowEngine:
 
             for attempt in range(1, max_attempts + 1):
                 attempts = attempt
-                path_params, query_params, body = self._build_request_inputs(ep, session, consumed_event)
+                path_params, query_params, body = await self._build_request_inputs(ep, session, consumed_event)
                 headers = {"Content-Type": "application/json"} if body is not None else None
                 http_event = await self.toolkit.execute_request(
                     method=ep.method,
@@ -812,7 +832,7 @@ class WorkflowEngine:
                 break
 
             # Ground actor memory from live API response
-            emitted_payload = self._extract_response_state(ep, session, http_event)
+            emitted_payload = await self._extract_response_state(ep, session, http_event)
 
             # Evaluate optional verification hook via Stage 4 AST sandbox
             hook_passed: bool | None = None

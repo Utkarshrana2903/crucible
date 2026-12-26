@@ -412,6 +412,9 @@ def simulate(
     llm_ratio: float = typer.Option(
         0.0, min=0.0, max=1.0, help="Fraction of eligible high-level behavioral decisions using local LLM (default 0.0)."
     ),
+    llm_budget: int = typer.Option(
+        20, min=0, help="Max total Tier 3 local LLM calls allowed in this simulation run."
+    ),
     workflow: str | None = typer.Option(None, help="Optional specific workflow ID from workflows.yaml."),
     max_accounts: int = typer.Option(500, min=1, help="Explicit synthetic account budget guardrail."),
     allow_non_localhost: bool = typer.Option(
@@ -460,6 +463,7 @@ def simulate(
                 rounds=rounds,
                 seed=seed,
                 llm_ratio=llm_ratio,
+                llm_budget=llm_budget,
                 workflow_id=workflow,
                 guardrail=guardrail,
                 run_id=run_id,
@@ -484,6 +488,7 @@ def simulate(
     m_table.add_row("Workflows (Completed / Failed / Abandoned)", f"{m.workflows_completed} / {m.workflows_failed} / {m.workflows_abandoned}")
     m_table.add_row("Action Failure Rate", f"{m.action_failure_rate * 100:.2f}% ({m.action_failed}/{m.action_total})")
     m_table.add_row("WorldBus (Pub / Proc / Drop)", f"{m.world_bus.published_count} / {m.world_bus.processed_count} / {m.world_bus.dropped_count}")
+    m_table.add_row("Intelligence (T1 / T2 / T3 / Fallback)", f"{m.intelligence.tier1_parametric_decisions} / {m.intelligence.tier2_cached_decisions} / {m.intelligence.tier3_llm_decisions} / {m.intelligence.llm_fallbacks}")
     if m.process_rss_mb is not None:
         m_table.add_row("Process RSS", f"{m.process_rss_mb:.1f} MB")
     console.print(m_table)

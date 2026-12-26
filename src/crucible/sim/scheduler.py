@@ -19,6 +19,7 @@ from crucible.core.graph_schema import CanonicalAPIGraph
 from crucible.core.trace_schema import HTTPTraceEvent
 from crucible.engine.http_tools import AsyncTraceWriter, CrucibleHTTPToolkit
 from crucible.engine.load_runner import parse_duration_seconds
+from crucible.sim.intelligence import IntelligenceStats, SimIntelligenceSidecar
 from crucible.sim.policy import BehavioralPolicyEngine
 from crucible.sim.population import (
     ActorSession,
@@ -153,6 +154,7 @@ class SimMetrics(BaseModel):
     action_failure_rate: float = 0.0
     hook_failure_count: int = 0
     world_bus: WorldBusStats = Field(default_factory=WorldBusStats)
+    intelligence: IntelligenceStats = Field(default_factory=IntelligenceStats)
     process_rss_mb: float | None = None
 
 
@@ -538,6 +540,7 @@ async def run_simulation_pipeline(
     rounds: int = 1,
     seed: int = 42,
     llm_ratio: float = 0.0,
+    llm_budget: int = 20,
     workflow_id: str | None = None,
     guardrail: SimTargetGuardrail | None = None,
     run_id: str | None = None,
@@ -547,6 +550,7 @@ async def run_simulation_pipeline(
     event_timeout: float = 5.0,
     settings: CrucibleSettings | None = None,
     client_override: httpx.AsyncClient | None = None,
+    llm_client_override: Any | None = None,
 ) -> SimRunResult:
     """End-to-end Milestone 6 multi-role simulation pipeline integrated with Stage 4 verification."""
     cfg = settings or get_settings()
@@ -612,6 +616,14 @@ async def run_simulation_pipeline(
     rate_limiter = AsyncTokenBucket(rps=rps, burst=1.0)
     world_bus = WorldBus(run_id=effective_run_id)
     policy = BehavioralPolicyEngine()
+    intelligence = SimIntelligenceSidecar(
+        policy=policy,
+        cache_path=workspace / "sim_cache.json",
+        llm_ratio=llm_ratio,
+        llm_budget=llm_budget,
+        llm_client=llm_client_override,
+        settings=cfg,
+    )
 
     owns_client = client_override is None
     client = client_override or httpx.AsyncClient(timeout=cfg.http_timeout_seconds)
@@ -654,6 +666,7 @@ async def run_simulation_pipeline(
             toolkit=toolkit,
             policy=policy,
             world_bus=world_bus,
+            intelligence=intelligence,
         )
         scheduler = WaveSimulationScheduler(
             workflow_engine=wf_engine,
@@ -667,6 +680,7 @@ async def run_simulation_pipeline(
 
         # Phase 3: Close WorldBus & retire population via supported API mechanisms
         await world_bus.close()
+        intelligence.save_cache()
         cleanup_summary = await factory.retire_population(
             sessions,
             cleanup_via_api=cleanup_via_api,
@@ -720,6 +734,7 @@ async def run_simulation_pipeline(
         action_failure_rate=round(action_failed / action_total, 4) if action_total > 0 else 0.0,
         hook_failure_count=hook_failures,
         world_bus=world_bus.stats(),
+        intelligence=intelligence.stats(),
         process_rss_mb=_get_process_rss_mb(),
     )
 
