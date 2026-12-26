@@ -142,16 +142,91 @@ def build_request_url(
     return f"{base}{suffix}"
 
 
-class AsyncTraceWriter:
-    """Concurrency-safe JSONL writer for `.crucible/runs/<run_id>/traces.jsonl`."""
+SENSITIVE_HEADER_KEYS: frozenset[str] = frozenset(
+    {"authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "api-key"}
+)
 
-    def __init__(self, trace_file: Path) -> None:
+SENSITIVE_BODY_KEYS: frozenset[str] = frozenset(
+    {
+        "password",
+        "passwd",
+        "passphrase",
+        "secret",
+        "client_secret",
+        "token",
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "jwt",
+        "api_key",
+        "apikey",
+        "credential",
+        "credentials",
+    }
+)
+
+
+def _redact_headers(headers: dict[str, str]) -> dict[str, str]:
+    redacted: dict[str, str] = {}
+    for k, v in headers.items():
+        low = k.lower()
+        if low in SENSITIVE_HEADER_KEYS:
+            if low == "authorization" and v.lower().startswith("bearer "):
+                redacted[k] = "Bearer [REDACTED]"
+            elif low == "authorization" and v.lower().startswith("basic "):
+                redacted[k] = "Basic [REDACTED]"
+            else:
+                redacted[k] = "[REDACTED]"
+        else:
+            redacted[k] = v
+    return redacted
+
+
+def _redact_payload(value: Any, *, depth: int = 0) -> Any:
+    if depth > 6:
+        return value
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            k_low = str(k).lower()
+            if k_low in SENSITIVE_BODY_KEYS or any(
+                frag in k_low for frag in ("password", "secret", "token", "api_key")
+            ):
+                out[k] = "[REDACTED]" if v is not None else None
+            else:
+                out[k] = _redact_payload(v, depth=depth + 1)
+        return out
+    if isinstance(value, list):
+        return [_redact_payload(item, depth=depth + 1) for item in value]
+    return value
+
+
+def redact_trace_event(event: HTTPTraceEvent) -> HTTPTraceEvent:
+    """Return a copy of HTTPTraceEvent with credentials, auth headers, and tokens redacted."""
+    return event.model_copy(
+        update={
+            "request_headers": _redact_headers(event.request_headers),
+            "response_headers": _redact_headers(event.response_headers),
+            "request_body": _redact_payload(event.request_body),
+            "response_body": _redact_payload(event.response_body),
+        }
+    )
+
+
+class AsyncTraceWriter:
+    """Coroutine-safe JSONL trace writer shared across concurrent agents."""
+
+    def __init__(self, trace_file: Path, *, redact_credentials: bool = False) -> None:
         self.trace_file = trace_file
+        self.redact_credentials = redact_credentials
         self._lock = asyncio.Lock()
+        self.trace_file.parent.mkdir(parents=True, exist_ok=True)
 
     async def write(self, event: HTTPTraceEvent) -> None:
+        out_event = redact_trace_event(event) if self.redact_credentials else event
         async with self._lock:
-            append_trace_event(self.trace_file, event)
+            append_trace_event(self.trace_file, out_event)
+
 
 
 class CrucibleHTTPToolkit:
