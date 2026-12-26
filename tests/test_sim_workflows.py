@@ -681,3 +681,139 @@ async def test_workflow_step_retry_and_precondition_failure_handling(tmp_path: P
         assert res.step_results[0].attempts == 2
         assert res.step_results[0].succeeded is True
         assert res.step_results[1].skipped is True
+
+
+@pytest.mark.asyncio
+async def test_full_catalog_pagination_taxonomy_guard_and_review_title_grounding(tmp_path: Path) -> None:
+    """Actors must span all catalog pages (not stuck on page 1), preserve selected_item across /genres, and submit titled reviews."""
+    graph = CanonicalAPIGraph(
+        metadata=RepoMetadata(repo_name="sieve_full", repo_path=str(tmp_path), target_base_url="http://localhost:8000"),
+        endpoints=[
+            EndpointNode(
+                id="POST:/api/v1/auth/register",
+                method=HTTPMethod.POST,
+                path="/api/v1/auth/register",
+                request_body_schema={"type": "object", "properties": {"email": {"type": "string"}, "password": {"type": "string"}}},
+                chaos=ChaosMetadata(is_write=True),
+                provenance=_prov(),
+            ),
+            EndpointNode(
+                id="POST:/api/v1/auth/login",
+                method=HTTPMethod.POST,
+                path="/api/v1/auth/login",
+                request_body_schema={"type": "object", "properties": {"email": {"type": "string"}, "password": {"type": "string"}}},
+                chaos=ChaosMetadata(is_write=True),
+                provenance=_prov(),
+            ),
+            EndpointNode(
+                id="GET:/api/v1/movies",
+                method=HTTPMethod.GET,
+                path="/api/v1/movies",
+                parameters=[
+                    ParameterSpec(name="page", location=ParameterLocation.QUERY, required=False, json_schema={"type": "integer", "minimum": 1}),
+                    ParameterSpec(name="page_size", location=ParameterLocation.QUERY, required=False, json_schema={"type": "integer", "maximum": 100}),
+                    ParameterSpec(name="sort", location=ParameterLocation.QUERY, required=False, json_schema={"type": "string", "pattern": "^(popular|trending|rating|year|title)$"}),
+                    ParameterSpec(name="genre", location=ParameterLocation.QUERY, required=False, json_schema={"type": "string"}),
+                ],
+                provenance=_prov(),
+            ),
+            EndpointNode(
+                id="GET:/api/v1/movies/genres",
+                method=HTTPMethod.GET,
+                path="/api/v1/movies/genres",
+                provenance=_prov(),
+            ),
+            EndpointNode(
+                id="PUT:/api/v1/ratings",
+                method=HTTPMethod.PUT,
+                path="/api/v1/ratings",
+                auth=AuthRequirement(scheme=AuthSchemeType.BEARER_JWT),
+                request_body_schema={"type": "object", "properties": {"movie_id": {"type": "integer"}, "rating": {"type": "number", "minimum": 1.0, "maximum": 5.0}}},
+                chaos=ChaosMetadata(is_write=True),
+                provenance=_prov(),
+            ),
+            EndpointNode(
+                id="POST:/api/v1/ratings/onboarding",
+                method=HTTPMethod.POST,
+                path="/api/v1/ratings/onboarding",
+                auth=AuthRequirement(scheme=AuthSchemeType.BEARER_JWT),
+                request_body_schema={"type": "object", "properties": {"ratings": {"type": "array", "items": {"type": "object", "properties": {"movie_id": {"type": "integer"}, "rating": {"type": "number"}}}}}},
+                chaos=ChaosMetadata(is_write=True),
+                provenance=_prov(),
+            ),
+            EndpointNode(
+                id="PUT:/api/v1/movies/{movie_id}/reviews",
+                method=HTTPMethod.PUT,
+                path="/api/v1/movies/{movie_id}/reviews",
+                auth=AuthRequirement(scheme=AuthSchemeType.BEARER_JWT),
+                parameters=[ParameterSpec(name="movie_id", location=ParameterLocation.PATH, required=True, json_schema={"type": "integer"})],
+                request_body_schema={"type": "object", "properties": {"review_text": {"type": "string"}}},
+                chaos=ChaosMetadata(is_write=True),
+                provenance=_prov(),
+            ),
+        ],
+    )
+    role_catalog = infer_role_catalog(graph)
+    wf_catalog = load_or_synthesize_workflows(graph, role_catalog, tmp_path / ".crucible" / "workflows.yaml")
+    wf = wf_catalog.workflows[0]
+    wf_paths = [role_catalog.actions[s.action].path for s in wf.steps]
+    # Auto-synthesized workflow includes BOTH ratings AND reviews (skipping duplicate onboarding bucket)
+    assert "/api/v1/ratings" in wf_paths
+    assert "/api/v1/movies/{movie_id}/reviews" in wf_paths
+
+    requested_pages: list[int] = []
+    rated_movie_ids: set[int] = set()
+    submitted_reviews: list[tuple[int, str]] = []
+    users: dict[str, int] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/api/v1/auth/register":
+            body = json.loads(request.content.decode())
+            users[body["email"]] = len(users) + 1
+            return httpx.Response(201, json={"user_id": users[body["email"]]})
+        if path == "/api/v1/auth/login":
+            return httpx.Response(200, json={"access_token": "tok_ok"})
+        if path == "/api/v1/movies":
+            page = int(request.url.params.get("page", "1"))
+            requested_pages.append(page)
+            base_id = (page - 1) * 20 + 1
+            items = [
+                {"id": base_id + i, "title": f"Catalog Film #{base_id + i}", "genres": "Sci-Fi|Drama"}
+                for i in range(5)
+            ]
+            return httpx.Response(200, json={"items": items, "total": 98758, "page": page, "page_size": 20})
+        if path == "/api/v1/movies/genres":
+            return httpx.Response(200, json=[{"genre": "Sci-Fi", "count": 8000}, {"genre": "Drama", "count": 40000}])
+        if path == "/api/v1/ratings":
+            body = json.loads(request.content.decode())
+            rated_movie_ids.add(int(body["movie_id"]))
+            return httpx.Response(200, json={"saved": True})
+        if path.startswith("/api/v1/movies/") and path.endswith("/reviews"):
+            mid = int(path.split("/")[-2])
+            body = json.loads(request.content.decode())
+            submitted_reviews.append((mid, body["review_text"]))
+            return httpx.Response(200, json={"movie_id": mid, **body})
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        toolkit = CrucibleHTTPToolkit(run_id="sim_98k", base_url="http://localhost:8000", client=client)
+        factory = PopulationFactory(run_id="sim_98k", graph=graph, role_catalog=role_catalog, toolkit=toolkit, seed=42)
+        sessions = await factory.provision_population({"user": 15}, concurrency=5)
+        engine = WorkflowEngine(
+            graph=graph,
+            role_catalog=role_catalog,
+            toolkit=toolkit,
+            policy=BehavioralPolicyEngine(),
+            world_bus=WorldBus(run_id="sim_98k"),
+        )
+        for s in sessions:
+            res = await engine.run_role_workflow(wf, s)
+            assert res.succeeded
+
+    # Actors spanned far beyond page 1 across the 98,758-movie catalog
+    assert max(requested_pages) > 500
+    assert len(rated_movie_ids) >= 10
+    assert len(submitted_reviews) == 15
+    # Every review references a real movie title (never overwritten to "this item" by /genres)
+    assert all("Catalog Film #" in txt for _, txt in submitted_reviews)

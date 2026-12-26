@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
 import yaml
@@ -52,7 +54,16 @@ ID_FIELD_HINTS: tuple[str, ...] = (
 
 RATING_FIELD_HINTS: frozenset[str] = frozenset({"rating", "score", "stars", "vote"})
 QUANTITY_FIELD_HINTS: frozenset[str] = frozenset({"quantity", "qty", "seats", "seat_count", "ticket_count", "count"})
-REVIEW_FIELD_HINTS: frozenset[str] = frozenset({"review", "review_text", "comment", "notes", "content", "body", "text"})
+REVIEW_FIELD_HINTS: frozenset[str] = frozenset(
+    {"review", "review_text", "review_body", "review_content", "comment", "notes", "content", "body", "text", "feedback"}
+)
+PAGINATION_PAGE_NAMES: frozenset[str] = frozenset({"page", "page_num", "page_number"})
+PAGINATION_OFFSET_NAMES: frozenset[str] = frozenset({"offset", "skip"})
+PAGINATION_SIZE_NAMES: frozenset[str] = frozenset({"limit", "page_size", "per_page"})
+SORT_PARAM_NAMES: frozenset[str] = frozenset({"sort", "sort_by", "order_by"})
+FILTER_TAG_PARAM_NAMES: frozenset[str] = frozenset({"genre", "category", "tag"})
+TOTAL_COUNT_KEYS: tuple[str, ...] = ("total", "total_items", "total_count", "total_results")
+SIMPLE_ALT_PATTERN_RE = re.compile(r"^\^?\(([a-zA-Z0-9_\-|]+)\)\$?$")
 AUTH_OR_HEALTH_PREFIXES: tuple[str, ...] = ("/auth", "/login", "/register", "/health", "/ready", "/metrics", "/media/", "/proxy/", "/static/", "/assets/")
 CATALOG_READ_PRIORITY: tuple[str, ...] = ("/movies", "/products", "/stores", "/shows", "/catalog", "/items", "/events")
 CORE_WRITE_PRIORITY: tuple[str, ...] = ("/ratings", "/reviews", "/bookings", "/orders", "/cart", "/watchlist")
@@ -142,6 +153,21 @@ def _resource_id_key_for_path(path: str) -> str | None:
     return None
 
 
+
+def _extract_schema_choices(schema: dict[str, Any] | None) -> list[str]:
+    if not isinstance(schema, dict):
+        return []
+    enum_vals = schema.get("enum")
+    if isinstance(enum_vals, list) and enum_vals:
+        return [str(v) for v in enum_vals if v is not None]
+    pattern = schema.get("pattern")
+    if isinstance(pattern, str):
+        m = SIMPLE_ALT_PATTERN_RE.match(pattern.strip())
+        if m:
+            return [part for part in m.group(1).split("|") if part]
+    return []
+
+
 def _is_auth_or_health_path(path: str) -> bool:
     low = path.lower()
     return any(tok in low for tok in AUTH_OR_HEALTH_PREFIXES)
@@ -155,7 +181,15 @@ def synthesize_default_workflows(
     workflows: list[WorkflowDefinition] = []
     ep_by_id = {ep.id: ep for ep in graph.endpoints}
 
-    # Build a grounded single-role workflow for each role with non-auth actions
+    def _priority_rank(act: ActionMapping, keywords: tuple[str, ...]) -> tuple[int, int, str]:
+        low = act.path.lower()
+        for idx_k, kw in enumerate(keywords):
+            if kw in low:
+                # Prefer direct single-item writes over bulk/onboarding variants within the same bucket
+                secondary = 1 if ("onboarding" in low or "batch" in low or "bulk" in low) else 0
+                return (idx_k, secondary, low)
+        return (len(keywords), 0, low)
+
     for role_name, role_def in role_catalog.roles.items():
         role_actions = [
             act
@@ -185,18 +219,30 @@ def synthesize_default_workflows(
             elif ep.method in {HTTPMethod.POST, HTTPMethod.PUT, HTTPMethod.PATCH}:
                 writes.append(act)
 
-        steps: list[WorkflowStepSpec] = []
-        idx = 1
-
-        def _priority_rank(act: ActionMapping, keywords: tuple[str, ...]) -> tuple[int, str]:
-            low = act.path.lower()
-            for idx_k, kw in enumerate(keywords):
-                if kw in low:
-                    return (idx_k, low)
-            return (len(keywords), low)
-
         list_reads.sort(key=lambda a: _priority_rank(a, CATALOG_READ_PRIORITY))
         writes.sort(key=lambda a: _priority_rank(a, CORE_WRITE_PRIORITY))
+
+        # Select up to 3 writes from distinct priority buckets (e.g. ratings + reviews + watchlist)
+        selected_writes: list[ActionMapping] = []
+        seen_buckets: set[int] = set()
+        for act in writes:
+            bucket_idx = _priority_rank(act, CORE_WRITE_PRIORITY)[0]
+            if bucket_idx < len(CORE_WRITE_PRIORITY):
+                if bucket_idx in seen_buckets:
+                    continue
+                seen_buckets.add(bucket_idx)
+            selected_writes.append(act)
+            if len(selected_writes) >= 3:
+                break
+        if len(selected_writes) < 2:
+            for act in writes:
+                if act not in selected_writes:
+                    selected_writes.append(act)
+                if len(selected_writes) >= 2:
+                    break
+
+        steps: list[WorkflowStepSpec] = []
+        idx = 1
 
         # 1. Browse catalog/list endpoint first to ground actor memory in live items
         for act in list_reads[:2]:
@@ -225,8 +271,8 @@ def synthesize_default_workflows(
             )
             idx += 1
 
-        # 3. Core write actions (e.g., submit rating, place order, create event)
-        for act in writes[:2]:
+        # 3. Core write actions across distinct domain buckets (e.g. rate + review + watchlist)
+        for act in selected_writes:
             steps.append(
                 WorkflowStepSpec(
                     step_id=f"s{idx}_{act.action_id}",
@@ -329,6 +375,7 @@ def synthesize_default_workflows(
     return WorkflowCatalog(repo_name=graph.metadata.repo_name, workflows=workflows)
 
 
+
 def load_or_synthesize_workflows(
     graph: CanonicalAPIGraph,
     role_catalog: RoleCatalog,
@@ -363,6 +410,8 @@ class WorkflowEngine:
         self.policy = policy
         self.world_bus = world_bus
         self.intelligence = intelligence
+        self._catalog_totals: dict[tuple[str, str], int] = {}
+        self._taxonomy_counts: dict[str, tuple[str, int]] = {}
 
     def _resolve_action_and_endpoint(
         self,
@@ -469,9 +518,15 @@ class WorkflowEngine:
 
         selected = session.memory.get_var("selected_item")
         selected_dict = selected if isinstance(selected, dict) else {}
-        last_rating: float = 4.0
+        last_rating = float(session.memory.get_var("last_rating", 4.0))
 
-        for field_name, prop_schema in props.items():
+        # Order fields so ratings are computed before review text fields in the same payload
+        ordered_items = sorted(
+            props.items(),
+            key=lambda kv: 0 if kv[0].lower() in RATING_FIELD_HINTS else (2 if kv[0].lower() in REVIEW_FIELD_HINTS else 1),
+        )
+
+        for field_name, prop_schema in ordered_items:
             low = field_name.lower()
             p_schema = prop_schema if isinstance(prop_schema, dict) else {}
 
@@ -495,6 +550,7 @@ class WorkflowEngine:
                     step=step,
                 )
                 last_rating = float(dec.value)
+                session.memory.set_var("last_rating", last_rating)
                 body[field_name] = self._coerce_type(dec.value, p_schema)
                 continue
 
@@ -511,7 +567,7 @@ class WorkflowEngine:
                 body[field_name] = self._coerce_type(dec.value, p_schema)
                 continue
 
-            # Policy-driven review / comment text
+            # Policy-driven review / comment text grounded in selected item title & rating
             if low in REVIEW_FIELD_HINTS and p_schema.get("type") in {"string", None}:
                 if self.intelligence is not None:
                     dec = await self.intelligence.generate_review_text(session.record, selected_dict, last_rating)
@@ -527,6 +583,7 @@ class WorkflowEngine:
                 continue
 
         return body
+
 
     async def _build_request_inputs(
         self,
@@ -554,11 +611,63 @@ class WorkflowEngine:
                     field_name=pname,
                 )
 
-        for p in ep.parameters:
-            if p.location != ParameterLocation.QUERY:
+        query_specs = [p for p in ep.parameters if p.location == ParameterLocation.QUERY]
+        rng = self.policy._get_rng(session.record)
+        page_size = 20
+        selected_filter_key = ""
+        filter_known_total: int | None = None
+
+        # Pass 1: page_size / limit, optional sort, and optional taxonomy filter (genre/category)
+        for p in query_specs:
+            low = p.name.lower()
+            if low in PAGINATION_SIZE_NAMES:
+                max_sz = p.json_schema.get("maximum") if isinstance(p.json_schema, dict) else None
+                page_size = int(min(20, max_sz)) if isinstance(max_sz, (int, float)) and max_sz >= 1 else 20
+                query_params[p.name] = page_size
+            elif low in SORT_PARAM_NAMES:
+                choices = _extract_schema_choices(p.json_schema)
+                if choices:
+                    # 50% default sort, 50% seeded exploration across all allowed sort orders
+                    query_params[p.name] = choices[0] if rng.random() < 0.50 else rng.choice(choices)
+            elif low in FILTER_TAG_PARAM_NAMES and self._taxonomy_counts and rng.random() < 0.30:
+                pref_tags = [str(t).lower() for t in session.record.preferences.get("preferred_tags", [])]
+                matched = [self._taxonomy_counts[t] for t in pref_tags if t in self._taxonomy_counts]
+                chosen_label, chosen_cnt = rng.choice(matched) if matched else rng.choice(list(self._taxonomy_counts.values()))
+                query_params[p.name] = chosen_label
+                selected_filter_key = f"{low}={chosen_label.lower()}"
+                if chosen_cnt > 0:
+                    filter_known_total = chosen_cnt
+
+        # Pass 2: dynamic full-catalog pagination (page / offset) + required params
+        for p in query_specs:
+            low = p.name.lower()
+            if p.name in query_params:
                 continue
-            if p.name in {"limit", "page_size", "per_page"}:
-                query_params[p.name] = 20
+            if low in PAGINATION_PAGE_NAMES or low in PAGINATION_OFFSET_NAMES:
+                known_total = (
+                    filter_known_total
+                    if filter_known_total is not None
+                    else self._catalog_totals.get((ep.id, selected_filter_key))
+                )
+                if known_total is None and not selected_filter_key:
+                    known_total = self._catalog_totals.get((ep.id, ""))
+
+                if known_total is None or known_total <= page_size:
+                    sampled_page = 1
+                else:
+                    max_page = max(1, math.ceil(known_total / max(1, page_size)))
+                    exploration = float(session.record.traits.get("exploration_rate", 0.5))
+                    # High-exploration actors sample uniformly across the ENTIRE catalog (all 98k+ items);
+                    # others follow a head-biased power-law that still reaches deep pages.
+                    if rng.random() < (0.35 + 0.55 * exploration):
+                        sampled_page = rng.randint(1, max_page)
+                    else:
+                        sampled_page = 1 + int((max_page - 1) * (rng.random() ** 2.5))
+
+                if low in PAGINATION_PAGE_NAMES:
+                    query_params[p.name] = sampled_page
+                else:
+                    query_params[p.name] = (sampled_page - 1) * page_size
             elif p.required:
                 live = self._lookup_live_value(p.name, session, consumed_event)
                 if live is not None:
@@ -579,6 +688,7 @@ class WorkflowEngine:
 
         return path_params, query_params, body
 
+
     async def _extract_response_state(
         self,
         ep: EndpointNode,
@@ -589,9 +699,44 @@ class WorkflowEngine:
         emitted_payload: dict[str, Any] = {}
         resp_body = http_event.response_body
 
-        # 1. Catalog/list response -> select a persona-aligned item
+        # Record total catalog cardinality from paginated envelopes (e.g. {"items": [...], "total": 98758})
+        if isinstance(resp_body, dict):
+            parsed_qs = parse_qs(urlparse(http_event.url).query)
+            filter_key = ""
+            for fk in FILTER_TAG_PARAM_NAMES:
+                vals = parsed_qs.get(fk)
+                if vals and vals[0].strip():
+                    filter_key = f"{fk}={vals[0].strip().lower()}"
+                    break
+            for total_key in TOTAL_COUNT_KEYS:
+                t_val = resp_body.get(total_key)
+                if isinstance(t_val, int) and not isinstance(t_val, bool) and t_val > 0:
+                    self._catalog_totals[(ep.id, filter_key)] = t_val
+                    break
+
+        # 1. Catalog/list response -> select a persona-aligned item (only if items carry real IDs!)
         catalog_items = extract_catalog_items(resp_body)
         if catalog_items:
+            has_real_ids = any(extract_item_id(it) is not None for it in catalog_items[:5])
+            if not has_real_ids:
+                # Taxonomy/facet list (e.g. GET /movies/genres -> [{"genre": "Drama", "count": 42000}])
+                for entry in catalog_items:
+                    label = next(
+                        (
+                            entry[k].strip()
+                            for k in ("genre", "category", "tag", "name", "label")
+                            if isinstance(entry.get(k), str) and entry[k].strip()
+                        ),
+                        None,
+                    )
+                    cnt = entry.get("count")
+                    if label is not None:
+                        self._taxonomy_counts[label.lower()] = (
+                            label,
+                            int(cnt) if isinstance(cnt, int) and not isinstance(cnt, bool) else 0,
+                        )
+                return emitted_payload
+
             session.memory.set_var("last_catalog", catalog_items)
             visited = set(session.memory.get_var("visited_item_ids", []))
             if self.intelligence is not None:
@@ -650,6 +795,7 @@ class WorkflowEngine:
                 session.record.created_resources.append(record_entry)
 
         return emitted_payload
+
 
     def _find_delete_endpoint_for(self, create_path: str) -> EndpointNode | None:
         base = create_path.rstrip("/")
