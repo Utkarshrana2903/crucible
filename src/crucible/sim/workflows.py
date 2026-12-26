@@ -604,6 +604,12 @@ class WorkflowEngine:
                 body[field_name] = self._coerce_type(live_val, p_schema)
                 continue
 
+            # Seeded enum variation (e.g. watchlist planned/watched, event click/detail_view/dismiss/impression)
+            enum_choices = _extract_schema_choices(p_schema)
+            if enum_choices:
+                body[field_name] = self.policy._get_rng(session.record).choice(enum_choices)
+                continue
+
         return body
 
 
@@ -740,8 +746,22 @@ class WorkflowEngine:
         catalog_items = extract_catalog_items(resp_body)
         if catalog_items:
             low_path = ep.path.lower()
-            is_secondary_list = any(
-                tok in low_path for tok in ("/similar", "/related", "/recommend", "/feed")
+            has_path_param = "{" in ep.path
+            is_secondary_list = has_path_param or any(
+                tok in low_path
+                for tok in (
+                    "/similar",
+                    "/related",
+                    "/recommend",
+                    "/feed",
+                    "/reviews",
+                    "/comments",
+                    "/videos",
+                    "/providers",
+                    "/watchlist",
+                    "/ratings",
+                    "/events",
+                )
             )
             if is_secondary_list and session.memory.get_var("selected_item") is not None:
                 session.memory.set_var("last_related_items", catalog_items)

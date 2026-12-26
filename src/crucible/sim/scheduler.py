@@ -296,7 +296,6 @@ def _select_workflows_for_roles(
             wf_roles = set(wf.roles or [s.role for s in wf.steps])
             if wf_roles == {role} and wf not in selected:
                 selected.append(wf)
-                break
     return selected
 
 
@@ -383,66 +382,76 @@ class WaveSimulationScheduler:
         workflows: list[WorkflowDefinition],
         sessions: list[ActorSession],
     ) -> list[WorkflowExecutionResult]:
-        """Run all workflows over authenticated sessions within concurrency & duration bounds."""
-        ready_sessions = [
-            s for s in sessions if s.record.status == ActorStatus.AUTHENTICATED
-        ]
-        if not ready_sessions or not workflows:
+        """Run all selected workflows across provisioned sessions with bounded concurrency."""
+        if not workflows or not sessions:
             return []
 
-        sessions_by_role: dict[str, list[ActorSession]] = {}
-        for s in ready_sessions:
-            sessions_by_role.setdefault(s.role, []).append(s)
-
-        loop = asyncio.get_running_loop()
         deadline = (
-            loop.time() + self.duration_seconds
-            if self.duration_seconds is not None and self.duration_seconds > 0
+            asyncio.get_running_loop().time() + self.duration_seconds
+            if self.duration_seconds is not None
             else None
         )
 
-        all_results: list[WorkflowExecutionResult] = []
+        sessions_by_role: dict[str, list[ActorSession]] = {}
+        for s in sessions:
+            sessions_by_role.setdefault(s.role, []).append(s)
+
+        single_role_by_role: dict[str, list[WorkflowDefinition]] = {}
+        multi_role_wfs: list[tuple[WorkflowDefinition, list[str]]] = []
         for wf in workflows:
-            if deadline is not None and loop.time() >= deadline:
-                break
-
-            participating = wf.roles or list(dict.fromkeys(s.role for s in wf.steps))
-            if len(set(participating)) <= 1:
-                role_name = participating[0] if participating else ""
-                role_sessions = sessions_by_role.get(role_name, [])
-                wf_results = await self._run_single_role_waves(
-                    wf,
-                    role_sessions,
-                    deadline=deadline,
-                )
-                all_results.extend(wf_results)
+            wf_roles = list(dict.fromkeys(wf.roles or [s.role for s in wf.steps]))
+            if len(wf_roles) <= 1:
+                rname = wf_roles[0] if wf_roles else "user"
+                single_role_by_role.setdefault(rname, []).append(wf)
             else:
-                wf_results = await self._run_multi_role_waves(
-                    wf,
-                    participating,
-                    sessions_by_role,
-                    deadline=deadline,
-                )
-                all_results.extend(wf_results)
+                multi_role_wfs.append((wf, wf_roles))
 
-        return all_results
+        results: list[WorkflowExecutionResult] = []
+        for role_name, role_wfs in single_role_by_role.items():
+            res = await self._run_single_role_waves(
+                role_wfs,
+                sessions_by_role.get(role_name, []),
+                deadline=deadline,
+            )
+            results.extend(res)
+
+        for wf, wf_roles in multi_role_wfs:
+            res = await self._run_multi_role_waves(
+                wf,
+                wf_roles,
+                sessions_by_role,
+                deadline=deadline,
+            )
+            results.extend(res)
+
+        return results
+
+
 
     async def _run_single_role_waves(
         self,
-        wf: WorkflowDefinition,
+        workflows: list[WorkflowDefinition],
         role_sessions: list[ActorSession],
         *,
         deadline: float | None,
     ) -> list[WorkflowExecutionResult]:
-        if not role_sessions:
+        if not role_sessions or not workflows:
             return []
 
         sem = asyncio.Semaphore(self.concurrency)
-        loop = asyncio.get_running_loop()
         results: list[WorkflowExecutionResult] = []
+        loop = asyncio.get_running_loop()
+        total_actors = len(role_sessions)
+        progress_step = 25 if total_actors >= 100 else (10 if total_actors >= 30 else 0)
+        t_start = loop.time()
+        done_count = 0
+        ok_count = 0
+        fail_count = 0
 
-        async def _actor_worker(session: ActorSession) -> list[WorkflowExecutionResult]:
+        async def _actor_worker(idx: int, session: ActorSession) -> list[WorkflowExecutionResult]:
+            nonlocal done_count, ok_count, fail_count
             actor_results: list[WorkflowExecutionResult] = []
+            assigned_wf = workflows[idx % len(workflows)]
             async with sem:
                 self._enter_actor()
                 try:
@@ -450,7 +459,7 @@ class WaveSimulationScheduler:
                         if deadline is not None and loop.time() >= deadline:
                             break
                         res = await self.workflow_engine.run_role_workflow(
-                            wf,
+                            assigned_wf,
                             session,
                             event_timeout=self.event_timeout,
                             respect_abandonment=(round_idx > 0),
@@ -460,12 +469,34 @@ class WaveSimulationScheduler:
                             break
                 finally:
                     self._exit_actor()
+                    done_count += 1
+                    if actor_results and all(r.succeeded for r in actor_results):
+                        ok_count += 1
+                    else:
+                        fail_count += 1
+                    if progress_step and (done_count % progress_step == 0 or done_count == total_actors):
+                        elapsed = max(0.1, loop.time() - t_start)
+                        intel = (
+                            self.workflow_engine.intelligence.stats()
+                            if self.workflow_engine.intelligence is not None
+                            else None
+                        )
+                        t3 = intel.tier3_llm_decisions if intel else 0
+                        active = getattr(self, "_active_actors", getattr(self, "active_actors", 0))
+                        print(
+                            f"[sim] {done_count}/{total_actors} actors done "
+                            f"(ok={ok_count} fail={fail_count} | active={active} | "
+                            f"T3_llm={t3} | {elapsed:.1f}s)",
+                            flush=True,
+                        )
             return actor_results
 
-        nested = await asyncio.gather(*(_actor_worker(s) for s in role_sessions))
+        nested = await asyncio.gather(*(_actor_worker(i, s) for i, s in enumerate(role_sessions)))
         for batch in nested:
             results.extend(batch)
         return results
+
+
 
     async def _run_multi_role_waves(
         self,
