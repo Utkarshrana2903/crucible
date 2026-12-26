@@ -300,3 +300,79 @@ def test_universal_checks_pass_clean_run() -> None:
         config=UniversalCheckConfig(),
     )
     assert findings == []
+
+
+def test_universal_checks_deduplicates_errors_across_large_actor_populations() -> None:
+    """500 simulated actors failing on the same endpoint must emit 1 grouped finding, not 500."""
+    from crucible.core.graph_schema import (
+        CanonicalAPIGraph,
+        DiscoveryLayer,
+        EndpointNode,
+        HTTPMethod,
+        RepoMetadata,
+        SourceProvenance,
+    )
+    from crucible.core.trace_schema import HTTPTraceEvent
+    from crucible.verifier.schemas import FindingCategory
+    from crucible.verifier.universal_checks import run_universal_checks
+
+    graph = CanonicalAPIGraph(
+        metadata=RepoMetadata(repo_name="scale_app", repo_path="/tmp/scale", target_base_url="http://localhost:8000"),
+        endpoints=[
+            EndpointNode(
+                id="PUT:/api/v1/ratings",
+                method=HTTPMethod.PUT,
+                path="/api/v1/ratings",
+                provenance=SourceProvenance(layer=DiscoveryLayer.OPENAPI),
+            ),
+            EndpointNode(
+                id="GET:/api/v1/movies/genres",
+                method=HTTPMethod.GET,
+                path="/api/v1/movies/genres",
+                provenance=SourceProvenance(layer=DiscoveryLayer.OPENAPI),
+            ),
+        ],
+    )
+
+    events: list[HTTPTraceEvent] = []
+    for i in range(500):
+        events.append(
+            HTTPTraceEvent(
+                run_id="sim_scale",
+                agent_id=f"user_{i:04d}",
+                step_index=3,
+                endpoint_id="PUT:/api/v1/ratings",
+                method=HTTPMethod.PUT,
+                url="http://localhost:8000/api/v1/ratings",
+                status_code=500,
+                latency_ms=40.0,
+                response_body={"detail": "database is locked"},
+            )
+        )
+        events.append(
+            HTTPTraceEvent(
+                run_id="sim_scale",
+                agent_id=f"user_{i:04d}",
+                step_index=4,
+                endpoint_id="GET:/api/v1/movies/genres",
+                method=HTTPMethod.GET,
+                url="http://localhost:8000/api/v1/movies/genres",
+                status_code=None,
+                latency_ms=15000.0,
+                error="ReadTimeout",
+            )
+        )
+
+    findings, _checks = run_universal_checks(events, graph)
+    f5xx = [f for f in findings if f.category == FindingCategory.UNHANDLED_5XX]
+    fnet = [f for f in findings if f.category == FindingCategory.NETWORK_ERROR]
+
+    assert len(f5xx) == 1
+    assert f5xx[0].evidence["count"] == 500
+    assert f5xx[0].evidence["affected_agents"] == 500
+    assert f5xx[0].step_indices == [3]
+
+    assert len(fnet) == 1
+    assert fnet[0].evidence["count"] == 500
+    assert fnet[0].evidence["affected_agents"] == 500
+    assert fnet[0].step_indices == [4]

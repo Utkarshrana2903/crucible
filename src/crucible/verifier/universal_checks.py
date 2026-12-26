@@ -95,81 +95,102 @@ def _header_lookup(headers: dict[str, str], target_lower: str) -> str | None:
 def check_unhandled_5xx_and_network(
     events: list[HTTPTraceEvent],
 ) -> list[VerificationFinding]:
-    """Group unhandled 5xx responses and transport/network failures per (agent_id, endpoint_id)."""
+    """Group unhandled 5xx responses and transport/network failures by (endpoint_id, attack_type)."""
     groups_5xx: dict[tuple[str, str], list[HTTPTraceEvent]] = defaultdict(list)
     groups_net: dict[tuple[str, str], list[HTTPTraceEvent]] = defaultdict(list)
 
     for ev in events:
         ep_key = ev.endpoint_id or f"{ev.method.value}:{ev.url}"
+        attack_key = _infer_attack_type(ev.agent_thought) or ""
         if ev.error is not None or ev.status_code is None:
-            groups_net[(ev.agent_id, ep_key)].append(ev)
+            groups_net[(ep_key, attack_key)].append(ev)
         elif ev.status_code >= 500:
-            groups_5xx[(ev.agent_id, ep_key)].append(ev)
+            groups_5xx[(ep_key, attack_key)].append(ev)
+
+    def _pick_representative_agent(evs: list[HTTPTraceEvent]) -> tuple[str, list[HTTPTraceEvent]]:
+        by_agent: dict[str, list[HTTPTraceEvent]] = defaultdict(list)
+        for e in evs:
+            by_agent[e.agent_id].append(e)
+        # Prefer the agent with the most matching events (preserves full race bursts), tie-break by id
+        rep_agent_id = sorted(by_agent.keys(), key=lambda aid: (-len(by_agent[aid]), aid))[0]
+        rep_evs = sorted(by_agent[rep_agent_id], key=lambda e: e.step_index)
+        return rep_agent_id, rep_evs
 
     findings: list[VerificationFinding] = []
 
-    for idx, ((agent_id, ep_id), evs) in enumerate(sorted(groups_5xx.items()), start=1):
-        evs_sorted = sorted(evs, key=lambda e: e.step_index)
-        statuses = sorted({e.status_code for e in evs_sorted if e.status_code is not None})
-        attack_type = next(
-            (at for e in evs_sorted if (at := _infer_attack_type(e.agent_thought)) is not None),
-            None,
+    for idx, ((ep_id, attack_key), evs) in enumerate(sorted(groups_5xx.items()), start=1):
+        rep_agent_id, rep_evs = _pick_representative_agent(evs)
+        unique_agents = sorted({e.agent_id for e in evs})
+        statuses = sorted({e.status_code for e in evs if e.status_code is not None})
+        attack_type = attack_key or None
+        actor_label = (
+            f"Agent {rep_agent_id}"
+            if len(unique_agents) == 1
+            else f"{len(unique_agents)} agents (e.g. {rep_agent_id})"
         )
         findings.append(
             VerificationFinding(
                 id=f"univ_5xx_{idx:03d}",
                 category=FindingCategory.UNHANDLED_5XX,
                 severity=CheckSeverity.CRITICAL,
-                title=f"Unhandled {statuses[0]} Server Error on {ep_id} ({len(evs_sorted)}x)",
+                title=f"Unhandled {statuses[0]} Server Error on {ep_id} ({len(evs)}x)",
                 description=(
-                    f"Agent {agent_id} triggered {len(evs_sorted)} unhandled 5xx response(s) "
+                    f"{actor_label} triggered {len(evs)} unhandled 5xx response(s) "
                     f"(statuses={statuses}) against {ep_id}"
                     + (f" during {attack_type}." if attack_type else ".")
                 ),
                 endpoint_id=ep_id,
-                agent_id=agent_id,
+                agent_id=rep_agent_id,
                 attack_type=attack_type,
-                step_indices=[e.step_index for e in evs_sorted],
+                step_indices=[e.step_index for e in rep_evs],
                 evidence={
-                    "count": len(evs_sorted),
+                    "count": len(evs),
+                    "affected_agents": len(unique_agents),
+                    "sample_agent_ids": unique_agents[:10],
                     "status_codes": statuses,
-                    "sample_url": evs_sorted[0].url,
-                    "sample_request_body": _sample_body(evs_sorted[0].request_body),
-                    "sample_response_body": _sample_body(evs_sorted[0].response_body),
-                    "agent_thought": evs_sorted[0].agent_thought,
+                    "sample_url": rep_evs[0].url,
+                    "sample_request_body": _sample_body(rep_evs[0].request_body),
+                    "sample_response_body": _sample_body(rep_evs[0].response_body),
+                    "agent_thought": rep_evs[0].agent_thought,
                 },
             )
         )
 
-    for idx, ((agent_id, ep_id), evs) in enumerate(sorted(groups_net.items()), start=1):
-        evs_sorted = sorted(evs, key=lambda e: e.step_index)
-        attack_type = next(
-            (at for e in evs_sorted if (at := _infer_attack_type(e.agent_thought)) is not None),
-            None,
+    for idx, ((ep_id, attack_key), evs) in enumerate(sorted(groups_net.items()), start=1):
+        rep_agent_id, rep_evs = _pick_representative_agent(evs)
+        unique_agents = sorted({e.agent_id for e in evs})
+        attack_type = attack_key or None
+        actor_label = (
+            f"Agent {rep_agent_id}"
+            if len(unique_agents) == 1
+            else f"{len(unique_agents)} agents (e.g. {rep_agent_id})"
         )
         findings.append(
             VerificationFinding(
                 id=f"univ_net_{idx:03d}",
                 category=FindingCategory.NETWORK_ERROR,
                 severity=CheckSeverity.HIGH,
-                title=f"Network / Transport Failure on {ep_id} ({len(evs_sorted)}x)",
+                title=f"Network / Transport Failure on {ep_id} ({len(evs)}x)",
                 description=(
-                    f"Agent {agent_id} experienced {len(evs_sorted)} transport error(s) "
-                    f"calling {ep_id}: {evs_sorted[0].error}"
+                    f"{actor_label} experienced {len(evs)} transport error(s) "
+                    f"calling {ep_id}: {rep_evs[0].error}"
                 ),
                 endpoint_id=ep_id,
-                agent_id=agent_id,
+                agent_id=rep_agent_id,
                 attack_type=attack_type,
-                step_indices=[e.step_index for e in evs_sorted],
+                step_indices=[e.step_index for e in rep_evs],
                 evidence={
-                    "count": len(evs_sorted),
-                    "sample_url": evs_sorted[0].url,
-                    "error": evs_sorted[0].error,
+                    "count": len(evs),
+                    "affected_agents": len(unique_agents),
+                    "sample_agent_ids": unique_agents[:10],
+                    "sample_url": rep_evs[0].url,
+                    "error": rep_evs[0].error,
                 },
             )
         )
 
     return findings
+
 
 
 # --- Check 2: Auth Boundary Leaks ---
@@ -180,7 +201,7 @@ def check_auth_boundary_leaks(
     graph: CanonicalAPIGraph,
 ) -> list[VerificationFinding]:
     """Flag protected endpoints that returned 2xx without valid credentials or during auth_bypass."""
-    leaks_by_ep: dict[tuple[str, str], list[HTTPTraceEvent]] = defaultdict(list)
+    leaks_by_ep: dict[str, list[HTTPTraceEvent]] = defaultdict(list)
 
     for ev in events:
         if ev.status_code is None or not (200 <= ev.status_code < 300):
@@ -204,11 +225,13 @@ def check_auth_boundary_leaks(
 
         if thought_is_bypass or missing_or_forged_creds:
             ep_key = ev.endpoint_id or f"{ev.method.value}:{ev.url}"
-            leaks_by_ep[(ev.agent_id, ep_key)].append(ev)
+            leaks_by_ep[ep_key].append(ev)
 
     findings: list[VerificationFinding] = []
-    for idx, ((agent_id, ep_id), evs) in enumerate(sorted(leaks_by_ep.items()), start=1):
-        evs_sorted = sorted(evs, key=lambda e: e.step_index)
+    for idx, (ep_id, evs) in enumerate(sorted(leaks_by_ep.items()), start=1):
+        unique_agents = sorted({e.agent_id for e in evs})
+        rep_agent_id = unique_agents[0]
+        rep_evs = sorted((e for e in evs if e.agent_id == rep_agent_id), key=lambda e: e.step_index)
         findings.append(
             VerificationFinding(
                 id=f"univ_auth_{idx:03d}",
@@ -216,22 +239,24 @@ def check_auth_boundary_leaks(
                 severity=CheckSeverity.CRITICAL,
                 title=f"Auth Boundary Leak on {ep_id}",
                 description=(
-                    f"Protected endpoint {ep_id} returned HTTP {evs_sorted[0].status_code} "
-                    f"without valid authentication credentials ({len(evs_sorted)}x)."
+                    f"Protected endpoint {ep_id} returned HTTP {rep_evs[0].status_code} "
+                    f"without valid authentication credentials ({len(evs)}x across {len(unique_agents)} actor(s))."
                 ),
                 endpoint_id=ep_id,
-                agent_id=agent_id,
+                agent_id=rep_agent_id,
                 attack_type="auth_bypass",
-                step_indices=[e.step_index for e in evs_sorted],
+                step_indices=[e.step_index for e in rep_evs],
                 evidence={
-                    "count": len(evs_sorted),
-                    "status_codes": sorted({e.status_code for e in evs_sorted if e.status_code is not None}),
-                    "sample_url": evs_sorted[0].url,
-                    "sample_response_body": _sample_body(evs_sorted[0].response_body),
+                    "count": len(evs),
+                    "affected_agents": len(unique_agents),
+                    "status_codes": sorted({e.status_code for e in evs if e.status_code is not None}),
+                    "sample_url": rep_evs[0].url,
+                    "sample_response_body": _sample_body(rep_evs[0].response_body),
                 },
             )
         )
     return findings
+
 
 
 # --- Check 3: Response Schema Drift ---
