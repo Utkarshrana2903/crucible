@@ -137,20 +137,27 @@ def _singularize_resource(segment: str) -> str:
     return clean
 
 
+_IE_PLURAL_STEMS: frozenset[str] = frozenset(
+    {"movies", "cookies", "calories", "brownies", "smoothies", "selfies", "zombies", "series"}
+)
+
+
 def _resource_id_key_for_path(path: str) -> str | None:
-    segs = [
-        seg
-        for seg in path.strip("/").split("/")
-        if seg and not VERSION_SEG_RE.match(seg) and not PARAM_SEG_RE.match(seg)
-    ]
-    if not segs:
+    segments = [s.lower() for s in path.strip("/").split("/") if s and not s.startswith("{")]
+    filtered = [s for s in segments if s not in {"api", "v1", "v2", "v3"}]
+    if not filtered:
         return None
-    # Pick the last resource-noun segment (skipping trailing action verbs like /accept or /pack)
-    verb_tails = {"accept", "reject", "pack", "pickup", "deliver", "complete", "cancel", "pay", "onboarding"}
-    for seg in reversed(segs):
-        if seg.lower() not in verb_tails:
-            return f"{_singularize_resource(seg)}_id"
-    return None
+    seg = filtered[-1]
+    if seg in _IE_PLURAL_STEMS:
+        singular = seg if seg == "series" else seg[:-1]
+    elif seg.endswith("ies") and len(seg) > 3:
+        singular = seg[:-3] + "y"
+    elif seg.endswith("s") and not seg.endswith("ss") and len(seg) > 1:
+        singular = seg[:-1]
+    else:
+        singular = seg
+    return f"{singular}_id"
+
 
 
 
@@ -220,6 +227,16 @@ def synthesize_default_workflows(
                 writes.append(act)
 
         list_reads.sort(key=lambda a: _priority_rank(a, CATALOG_READ_PRIORITY))
+        primary_list_prefix = (list_reads[0].path.rstrip("/") + "/") if list_reads else ""
+        detail_reads.sort(
+            key=lambda a: (
+                0 if (primary_list_prefix and a.path.startswith(primary_list_prefix)) else 1,
+                0 if not any(t in a.path.lower() for t in ("/similar", "/related", "/recommend")) else 1,
+                0 if a.path.rstrip("/").endswith("}") else 1,
+                len(a.path.strip("/").split("/")),
+                a.path.lower(),
+            )
+        )
         writes.sort(key=lambda a: _priority_rank(a, CORE_WRITE_PRIORITY))
 
         # Select up to 3 writes from distinct priority buckets (e.g. ratings + reviews + watchlist)
@@ -567,13 +584,18 @@ class WorkflowEngine:
                 body[field_name] = self._coerce_type(dec.value, p_schema)
                 continue
 
-            # Policy-driven review / comment text grounded in selected item title & rating
+            # Policy-driven review / comment text grounded in selected item metadata & rating
             if low in REVIEW_FIELD_HINTS and p_schema.get("type") in {"string", None}:
                 if self.intelligence is not None:
                     dec = await self.intelligence.generate_review_text(session.record, selected_dict, last_rating)
                 else:
                     dec = self.policy.generate_review_text(session.record, selected_dict, last_rating)
                 body[field_name] = dec.value
+                rev_title = dec.metadata.get("review_title") if isinstance(dec.metadata, dict) else None
+                if rev_title:
+                    for h_field in ("title", "headline", "subject", "summary"):
+                        if h_field in props and h_field != field_name:
+                            body[h_field] = str(rev_title)[:120]
                 continue
 
             # Live IDs & cross-role payload bindings
@@ -717,6 +739,13 @@ class WorkflowEngine:
         # 1. Catalog/list response -> select a persona-aligned item (only if items carry real IDs!)
         catalog_items = extract_catalog_items(resp_body)
         if catalog_items:
+            low_path = ep.path.lower()
+            is_secondary_list = any(
+                tok in low_path for tok in ("/similar", "/related", "/recommend", "/feed")
+            )
+            if is_secondary_list and session.memory.get_var("selected_item") is not None:
+                session.memory.set_var("last_related_items", catalog_items)
+                return emitted_payload
             has_real_ids = any(extract_item_id(it) is not None for it in catalog_items[:5])
             if not has_real_ids:
                 # Taxonomy/facet list (e.g. GET /movies/genres -> [{"genre": "Drama", "count": 42000}])
@@ -745,9 +774,14 @@ class WorkflowEngine:
                 decision = self.policy.select_item(session.record, catalog_items, exclude_ids=visited)
             chosen = decision.value
             if isinstance(chosen, dict):
+                prev_item_id = session.memory.get_var("selected_item_id")
                 session.memory.set_var("selected_item", chosen)
                 item_id = extract_item_id(chosen)
                 if item_id is not None:
+                    if prev_item_id is not None and prev_item_id != item_id:
+                        for mem_k, mem_v in list(session.memory.variables.items()):
+                            if mem_k.endswith("_id") and mem_v == prev_item_id:
+                                session.memory.set_var(mem_k, item_id)
                     session.memory.set_var("selected_item_id", item_id)
                     visited.add(item_id)
                     session.memory.set_var("visited_item_ids", list(visited))
@@ -765,6 +799,18 @@ class WorkflowEngine:
         # 2. Single-object response -> extract IDs & domain fields
         if isinstance(resp_body, dict):
             primary_id = extract_item_id(resp_body)
+            cur_sel = session.memory.get_var("selected_item")
+            if (
+                ep.method == HTTPMethod.GET
+                and primary_id is not None
+                and isinstance(cur_sel, dict)
+                and extract_item_id(cur_sel) == primary_id
+            ):
+                merged_sel = dict(cur_sel)
+                for mk, mv in resp_body.items():
+                    if mv is not None and mv != "" and mv != []:
+                        merged_sel[mk] = mv
+                session.memory.set_var("selected_item", merged_sel)
             res_key = _resource_id_key_for_path(ep.path)
             if primary_id is not None:
                 emitted_payload["id"] = primary_id

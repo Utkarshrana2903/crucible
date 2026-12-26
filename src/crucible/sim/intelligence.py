@@ -30,8 +30,9 @@ class LLMItemSelection(BaseModel):
 
 
 class LLMReviewOutput(BaseModel):
-    """Structured Tier 3 LLM output for a short persona-consistent review."""
+    """Structured Tier 3 LLM output for a genuine, item-specific user review."""
 
+    review_title: str = ""
     review_text: str
 
 
@@ -63,6 +64,41 @@ class IntelligenceStats(BaseModel):
     llm_fallbacks: int = 0
     circuit_open: bool = False
     cache_entries: int = 0
+    last_error: str | None = None
+
+
+_ITEM_CONTEXT_FIELDS: tuple[str, ...] = (
+    "release_year",
+    "year",
+    "genres",
+    "category",
+    "director",
+    "author",
+    "creator",
+    "top_cast",
+    "cast",
+    "runtime_mins",
+    "avg_rating",
+    "overview",
+    "description",
+    "synopsis",
+)
+
+
+def _format_item_context(item: dict[str, Any]) -> str:
+    """Extract compact, repo-agnostic metadata from a live catalog item for LLM grounding."""
+    lines = [f"Title: {extract_item_title(item)}"]
+    for key in _ITEM_CONTEXT_FIELDS:
+        val = item.get(key)
+        if val is None or val == "" or val == []:
+            continue
+        if isinstance(val, list):
+            rendered = ", ".join(str(x) for x in val[:6] if x)
+        else:
+            rendered = str(val).strip()
+        if rendered:
+            lines.append(f"{key}: {rendered[:320]}")
+    return "\n".join(lines)
 
 
 def _decision_roll(record: ActorRecord, decision_type: str, salt: str) -> float:
@@ -86,8 +122,9 @@ class SimIntelligenceSidecar:
         cache_path: Path | None = None,
         llm_ratio: float = 0.0,
         llm_budget: int = 20,
-        llm_timeout_seconds: float = 8.0,
-        max_consecutive_failures: int = 2,
+        llm_timeout_seconds: float = 25.0,
+        max_consecutive_failures: int = 5,
+        llm_select_items: bool = True,
         llm_client: CrucibleLLMClient | None = None,
         settings: CrucibleSettings | None = None,
     ) -> None:
@@ -99,6 +136,8 @@ class SimIntelligenceSidecar:
         self.llm_budget = max(0, int(llm_budget))
         self.llm_timeout_seconds = max(0.5, float(llm_timeout_seconds))
         self.max_consecutive_failures = max(1, int(max_consecutive_failures))
+        self.llm_select_items = bool(llm_select_items)
+        self._last_error: str | None = None
 
         self._llm_client: CrucibleLLMClient | None = llm_client
         self._settings = settings
@@ -127,7 +166,6 @@ class SimIntelligenceSidecar:
             return self._llm_client
         if self._settings is None:
             return None
-        # Allow local OpenAI-compatible endpoints (Ollama/llama.cpp) even with dummy/blank key
         is_local = any(
             h in self._settings.llm_base_url.lower()
             for h in ("localhost", "127.0.0.1", "0.0.0.0")
@@ -151,11 +189,14 @@ class SimIntelligenceSidecar:
             self._budget_used += 1
             return True
 
-    def _record_llm_failure(self) -> None:
+    def _record_llm_failure(self, err: Exception | str | None = None, *, count_for_circuit: bool = True) -> None:
         self._fallbacks += 1
-        self._consecutive_failures += 1
-        if self._consecutive_failures >= self.max_consecutive_failures:
-            self._circuit_open = True
+        if err is not None:
+            self._last_error = f"{type(err).__name__}: {err}" if isinstance(err, Exception) else str(err)
+        if count_for_circuit:
+            self._consecutive_failures += 1
+            if self._consecutive_failures >= self.max_consecutive_failures:
+                self._circuit_open = True
 
     def _record_llm_success(self) -> None:
         self._consecutive_failures = 0
@@ -179,6 +220,7 @@ class SimIntelligenceSidecar:
                 sum(len(v) for v in self.cache.review_pools.values())
                 + len(self.cache.selection_cache)
             ),
+            last_error=self._last_error,
         )
 
     async def select_item(
@@ -195,7 +237,6 @@ class SimIntelligenceSidecar:
 
         excluded = exclude_ids or set()
         candidates = [it for it in items if extract_item_id(it) not in excluded] or list(items)
-        # Bound candidate list sent to 3B local model so context stays compact (< 2K tokens)
         shortlist = candidates[:8]
         by_str_id = {str(extract_item_id(it)): it for it in shortlist if extract_item_id(it) is not None}
 
@@ -205,8 +246,7 @@ class SimIntelligenceSidecar:
         cand_sig = ",".join(sorted(by_str_id.keys()))
         cache_key = f"{archetype}::{'|'.join(pref_tags)}::{cand_sig}"
 
-        # Tier 3: Optional live local LLM call (bounded by llm_ratio, budget, and 1-slot semaphore)
-        if by_str_id and await self._reserve_llm_slot(record, "select_item", cand_sig):
+        if self.llm_select_items and by_str_id and await self._reserve_llm_slot(record, "select_item", cand_sig):
             client = self._get_llm_client()
             if client is not None:
                 compact_items = [
@@ -250,12 +290,10 @@ class SimIntelligenceSidecar:
                             rationale=out.rationale or f"Tier 3 LLM selected item {out.selected_item_id}.",
                             metadata={"item_id": extract_item_id(chosen)},
                         )
-                    # Hallucinated ID -> reject & fall back deterministically
-                    self._record_llm_failure()
-                except Exception:
-                    self._record_llm_failure()
+                    self._record_llm_failure("select_item returned ungrounded ID", count_for_circuit=False)
+                except Exception as exc:
+                    self._record_llm_failure(exc)
 
-        # Tier 2: Check cached selection pool
         cached_id = self.cache.selection_cache.get(cache_key)
         if cached_id is not None and cached_id in by_str_id:
             chosen = by_str_id[cached_id]
@@ -269,7 +307,6 @@ class SimIntelligenceSidecar:
                 metadata={"item_id": extract_item_id(chosen)},
             )
 
-        # Tier 1: Parametric behavioral policy fallback
         self._tier1_count += 1
         return self.policy.select_item(record, items, exclude_ids=exclude_ids)
 
@@ -281,73 +318,81 @@ class SimIntelligenceSidecar:
         *,
         max_rating: float = 5.0,
     ) -> PolicyDecision:
-        """Generate review text using Tier 3 LLM (if eligible), Tier 2 cached pool, or Tier 1 template."""
+        """Generate a genuine, item-specific review via Tier 3 LLM, item-scoped Tier 2 cache, or Tier 1 fallback."""
         archetype = detect_archetype(record.persona_id)
         ratio = rating / max_rating if max_rating > 0 else 0.5
         band = "high" if ratio >= 0.75 else ("low" if ratio <= 0.45 else "mid")
         title = extract_item_title(item)
-        pool_key = f"{archetype}:{band}"
+        item_id = extract_item_id(item)
+        # Scope cache strictly to this item_id so genuine reviews are never copy-pasted onto unrelated movies
+        pool_key = f"item:{item_id}:{archetype}:{band}" if item_id is not None else f"{archetype}:{band}"
 
-        # Tier 3: Optional live local LLM call
-        if await self._reserve_llm_slot(record, "generate_review_text", f"{title}:{rating}"):
+        # Tier 3: Live LLM call grounded in the movie's real synopsis, genres, year, director, and cast
+        if await self._reserve_llm_slot(record, "generate_review_text", f"{item_id}:{title}:{rating}"):
             client = self._get_llm_client()
             if client is not None:
+                item_context = _format_item_context(item)
+                pref_tags = record.preferences.get("preferred_tags", [])
+                pickiness = round(float(record.traits.get("pickiness", 0.5)), 2)
                 try:
                     async with self._vram_sem:
                         out = await asyncio.wait_for(
                             client.complete_structured(
                                 system_prompt=(
-                                    "Write a concise, natural 1-sentence user review matching the persona and rating."
+                                    "You are a real moviegoer posting a review on Letterboxd or IMDb. "
+                                    "Write in casual first-person prose (2 to 3 complete sentences, 35-75 words) ? never a short title-cased fragment. "
+                                    "Reference specific details from the movie info (plot premise, director, actors, era, or genre tone). "
+                                    "Match your sentiment strictly to the star rating: <=2.0 means critical/disappointed, 2.5-3.5 means mixed/nuanced, >=4.0 means genuinely enthusiastic. "
+                                    "Avoid robotic clich?s like 'great experience' or 'met all expectations'."
                                 ),
                                 user_prompt=(
-                                    f"Persona: {archetype}\n"
-                                    f"Item: {title}\n"
-                                    f"Rating: {rating}/{max_rating}\n"
-                                    "Keep it under 180 characters."
+                                    f"Viewer persona: {archetype} (pickiness={pickiness}, favorite_genres={pref_tags})\n"
+                                    f"Rating given: {rating}/{max_rating}\n"
+                                    f"Movie metadata:\n{item_context}\n\n"
+                                    "Return JSON with a punchy review_title (3-7 words) and a natural 2-3 sentence review_text."
                                 ),
                                 response_model=LLMReviewOutput,
-                                temperature=0.4,
+                                temperature=0.75,
                             ),
                             timeout=self.llm_timeout_seconds,
                         )
                     cleaned = out.review_text.strip()
+                    rev_title = out.review_title.strip()
                     if cleaned:
                         self._record_llm_success()
                         self._tier3_count += 1
-                        # Store template-normalized version in Tier 2 cache for future 0-cost reuse
-                        tpl = cleaned.replace(title, "{title}")
                         pool = self.cache.review_pools.setdefault(pool_key, [])
-                        if tpl not in pool and len(pool) < 25:
-                            pool.append(tpl)
+                        if cleaned not in pool and len(pool) < 10:
+                            pool.append(cleaned)
                             self._cache_dirty = True
                         return PolicyDecision(
                             decision_type="generate_review_text",
-                            value=cleaned[:240],
+                            value=cleaned[:450],
                             score=ratio,
                             source=DecisionSource.LLM,
-                            rationale=f"Tier 3 LLM generated {pool_key} review.",
-                            metadata={"band": band, "archetype": archetype},
+                            rationale=f"Tier 3 LLM generated item-grounded review for '{title}'.",
+                            metadata={"band": band, "archetype": archetype, "review_title": rev_title},
                         )
-                    self._record_llm_failure()
-                except Exception:
-                    self._record_llm_failure()
+                    self._record_llm_failure("empty review_text returned", count_for_circuit=False)
+                except Exception as exc:
+                    self._record_llm_failure(exc)
 
-        # Tier 2: Check pre-generated / write-back cached review pool
+        # Tier 2: Reuse cached review only if it was generated for THIS exact item
         cached_pool = self.cache.review_pools.get(pool_key)
         if cached_pool:
             rng = random.Random(record.rng_seed ^ hash(title))
-            chosen_tpl = rng.choice(cached_pool)
-            rendered = chosen_tpl.format(title=title) if "{title}" in chosen_tpl else chosen_tpl
+            chosen_txt = rng.choice(cached_pool)
+            rendered = chosen_txt.format(title=title) if "{title}" in chosen_txt else chosen_txt
             self._tier2_count += 1
             return PolicyDecision(
                 decision_type="generate_review_text",
-                value=rendered[:240],
+                value=rendered[:450],
                 score=ratio,
                 source=DecisionSource.CACHED,
-                rationale=f"Tier 2 cached review from pool '{pool_key}'.",
+                rationale=f"Tier 2 item-scoped cached review from '{pool_key}'.",
                 metadata={"band": band, "archetype": archetype},
             )
 
-        # Tier 1: Parametric template fallback
+        # Tier 1: Parametric fallback
         self._tier1_count += 1
         return self.policy.generate_review_text(record, item, rating, max_rating=max_rating)

@@ -598,10 +598,6 @@ async def run_simulation_pipeline(
     )
 
     notes: list[str] = []
-    if llm_ratio > 0.0:
-        notes.append(
-            f"Requested llm_ratio={llm_ratio:.2f}; Tier 2/3 local intelligence sidecar is scheduled for Step 6.6 — falling back deterministically to Tier 1 parametric policy."
-        )
     if not selected_workflows:
         notes.append(
             "No matching workflows found in workflows.yaml for requested roles; only actor provisioning and retirement ran."
@@ -626,6 +622,7 @@ async def run_simulation_pipeline(
         cache_path=workspace / "sim_cache.json",
         llm_ratio=llm_ratio,
         llm_budget=llm_budget,
+        llm_select_items=False,
         llm_client=llm_client_override,
         settings=cfg,
     )
@@ -686,6 +683,8 @@ async def run_simulation_pipeline(
         # Phase 3: Close WorldBus & retire population via supported API mechanisms
         await world_bus.close()
         intelligence.save_cache()
+        if intelligence.stats().last_error:
+            notes.append(f"Tier 3 LLM fallback reason: {intelligence.stats().last_error}")
         cleanup_summary = await factory.retire_population(
             sessions,
             cleanup_via_api=cleanup_via_api,
