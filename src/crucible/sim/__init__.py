@@ -1,5 +1,16 @@
 """Milestone 6 — Multi-Role World Simulation package for Crucible."""
 
+from crucible.sim.policy import (
+    BehavioralPolicyEngine,
+    DecisionSource,
+    PolicyDecision,
+    extract_catalog_items,
+    extract_item_id,
+    extract_item_price,
+    extract_item_quality,
+    extract_item_tags,
+    extract_item_title,
+)
 from crucible.sim.population import (
     ActorCredentials,
     ActorSession,
@@ -33,7 +44,10 @@ __all__ = [
     "ActorRecord",
     "ActorSession",
     "ActorStatus",
+    "BehavioralPolicyEngine",
     "CredentialVault",
+    "DecisionSource",
+    "PolicyDecision",
     "PopulationFactory",
     "RoleCatalog",
     "RoleDefinition",
@@ -45,6 +59,12 @@ __all__ = [
     "WorkflowStepSpec",
     "WorldEvent",
     "WorldEventStatus",
+    "extract_catalog_items",
+    "extract_item_id",
+    "extract_item_price",
+    "extract_item_quality",
+    "extract_item_tags",
+    "extract_item_title",
     "infer_role_catalog",
     "load_or_infer_role_catalog",
     "validate_target_guardrail",
