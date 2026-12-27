@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from crucible.sim.schemas import ActorRecord
 
 CATALOG_CONTAINER_KEYS: tuple[str, ...] = (
-    "items",
+    "items", "seats", "tickets", "bookings", "events",
     "results",
     "movies",
     "events",

@@ -199,8 +199,12 @@ def _extract_action_details(req_obj: dict[str, Any] | None, resp_obj: Any) -> di
         "seat_number",
         "seats",
         "total",
+        "total_amount_minor",
         "amount",
+        "amount_minor",
+        "currency",
         "price",
+        "event_seat_ids",
     ):
         if key in src and src[key] is not None:
             details[key] = src[key]
@@ -215,6 +219,14 @@ def _extract_action_details(req_obj: dict[str, Any] | None, resp_obj: Any) -> di
             break
 
     if isinstance(resp_obj, dict):
+        if isinstance(resp_obj.get("held_seat_ids"), list) and resp_obj["held_seat_ids"]:
+            details["seat_count"] = len(resp_obj["held_seat_ids"])
+        if resp_obj.get("total_amount_minor") is not None:
+            details["total_amount_minor"] = resp_obj["total_amount_minor"]
+        if resp_obj.get("currency") is not None:
+            details["currency"] = resp_obj["currency"]
+        if isinstance(resp_obj.get("status"), str) and "status" not in details:
+            details["status"] = resp_obj["status"]
         for rkey in ("booking_id", "order_id", "ticket_id", "reservation_id", "confirmation_code", "id"):
             rv = resp_obj.get(rkey)
             if rv is not None and not isinstance(rv, (dict, list, bool)):
@@ -335,6 +347,11 @@ def build_canonical_report_model(run_dir: Path) -> dict[str, Any]:
         )
         action_kind = _infer_action_kind(method, ep_id)
         req_body = ev.get("request_body")
+        if isinstance(req_body, str) and req_body.startswith("{"):
+            try:
+                req_body = json.loads(req_body)
+            except Exception:
+                pass
         resp_body = ev.get("response_body")
 
         sub_items: list[dict[str, Any]] = []

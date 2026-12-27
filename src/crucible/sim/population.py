@@ -302,9 +302,17 @@ def _build_register_payload(
             "name": creds.display_name,
         }
 
-    # Apply role-specific overrides (e.g., {"role": "merchant"} on shared register endpoints)
+    # Apply role-specific overrides (e.g., {"role": "merchant"} -> schema enum casing "CUSTOMER")
     if role_def.registration_payload_overrides:
-        body.update(role_def.registration_payload_overrides)
+        for ov_key, ov_val in role_def.registration_payload_overrides.items():
+            matched_val = ov_val
+            p_spec = props.get(ov_key) if isinstance(props, dict) else None
+            if isinstance(p_spec, dict) and isinstance(p_spec.get("enum"), list) and isinstance(ov_val, str):
+                for ev in p_spec["enum"]:
+                    if isinstance(ev, str) and ev.lower() == ov_val.lower():
+                        matched_val = ev
+                        break
+            body[ov_key] = matched_val
 
     return body
 

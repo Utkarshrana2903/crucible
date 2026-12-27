@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import asyncio
 import math
 import re
@@ -547,12 +549,48 @@ class WorkflowEngine:
             low = field_name.lower()
             p_schema = prop_schema if isinstance(prop_schema, dict) else {}
 
-            # Nested list of objects (e.g. onboarding ratings or cart line items)
+            # Unique per-call idempotency keys (e.g. holds, payments, orders)
+            if low in {"idempotency_key", "idempotencykey", "client_request_id"}:
+                body[field_name] = f"crucible-{session.actor_id}-{uuid4().hex[:14]}"
+                continue
+
+            # Nested list of objects OR arrays of live sub-resource IDs (e.g. event_seat_ids, item_ids)
             if p_schema.get("type") == "array" and isinstance(p_schema.get("items"), dict):
                 item_schema = p_schema["items"]
                 if item_schema.get("type") == "object":
                     body[field_name] = [await self._bind_schema_object(item_schema, session, consumed_event)]
                     continue
+                if low.endswith("_ids") or low in {"ids", "seats", "seat_ids"}:
+                    pool = session.memory.get_var("last_related_items") or session.memory.get_var("last_catalog") or []
+                    if isinstance(pool, list) and pool and isinstance(pool[0], dict):
+                        has_status = any(isinstance(it.get("status"), str) for it in pool[:10])
+                        avail_pool = (
+                            [it for it in pool if str(it.get("status", "")).lower() in {"available", "open", "active", "in_stock"}]
+                            if has_status
+                            else list(pool)
+                        )
+                        singular_key = low[:-1] if low.endswith("s") else low
+                        tried = set(session.memory.get_var("attempted_sub_ids", []))
+                        cand_ids: list[Any] = []
+                        for it in avail_pool:
+                            cid = it.get(singular_key) if it.get(singular_key) is not None else extract_item_id(it)
+                            if cid is not None and cid not in tried:
+                                cand_ids.append(self._coerce_type(cid, item_schema))
+                        if not cand_ids:
+                            for it in avail_pool:
+                                cid = it.get(singular_key) if it.get(singular_key) is not None else extract_item_id(it)
+                                if cid is not None:
+                                    cand_ids.append(self._coerce_type(cid, item_schema))
+                        if cand_ids:
+                            rng = self.policy._get_rng(session.record)
+                            min_n = int(p_schema.get("minItems") or 1)
+                            max_n = min(3, int(p_schema.get("maxItems") or 3), len(cand_ids))
+                            k = rng.randint(min(min_n, max_n), max(1, max_n))
+                            picked = rng.sample(cand_ids, k)
+                            tried.update(picked)
+                            session.memory.set_var("attempted_sub_ids", list(tried))
+                            body[field_name] = picked
+                            continue
 
             # Policy-driven ratings
             if low in RATING_FIELD_HINTS and p_schema.get("type") in {"number", "integer", None}:
@@ -760,7 +798,6 @@ class WorkflowEngine:
                     "/providers",
                     "/watchlist",
                     "/ratings",
-                    "/events",
                 )
             )
             if is_secondary_list and session.memory.get_var("selected_item") is not None:
@@ -837,6 +874,18 @@ class WorkflowEngine:
                 if res_key:
                     session.memory.set_var(res_key, primary_id)
                     emitted_payload[res_key] = primary_id
+
+            # Propagate created booking/order/ticket IDs when route uses sub-resource verb (e.g. POST /events/{id}/holds -> booking_id)
+            if primary_id is not None and ep.method == HTTPMethod.POST:
+                if any(tok in ep.path.lower() for tok in ("/holds", "/bookings")) or "held_seat_ids" in resp_body:
+                    session.memory.set_var("booking_id", primary_id)
+                    emitted_payload["booking_id"] = primary_id
+
+            # Propagate dev-mode signed webhook payloads returned by checkout endpoints
+            if isinstance(resp_body.get("dev_webhook_payload"), dict):
+                session.memory.set_var("dev_webhook_payload", resp_body["dev_webhook_payload"])
+            if isinstance(resp_body.get("dev_webhook_signature"), str) and resp_body["dev_webhook_signature"]:
+                session.memory.set_var("dev_webhook_signature", resp_body["dev_webhook_signature"])
 
             for id_key in ID_FIELD_HINTS:
                 if resp_body.get(id_key) is not None:
@@ -996,7 +1045,24 @@ class WorkflowEngine:
             for attempt in range(1, max_attempts + 1):
                 attempts = attempt
                 path_params, query_params, body = await self._build_request_inputs(ep, session, consumed_event)
-                headers = {"Content-Type": "application/json"} if body is not None else None
+                headers = {"Content-Type": "application/json"} if body is not None else {}
+                if "/webhook" in ep.path.lower() and session.memory.has_var("dev_webhook_payload"):
+                    wh_payload = session.memory.get_var("dev_webhook_payload")
+                    wh_sig = session.memory.get_var("dev_webhook_signature")
+                    if isinstance(wh_payload, dict):
+                        body = json.dumps(wh_payload, separators=(",", ":"))
+                        headers["Content-Type"] = "application/json"
+                    if isinstance(wh_sig, str) and wh_sig:
+                        sig_header = next(
+                            (
+                                p.name
+                                for p in ep.parameters
+                                if p.location == ParameterLocation.HEADER and "signature" in p.name.lower()
+                            ),
+                            "X-Webhook-Signature",
+                        )
+                        headers[sig_header] = wh_sig
+                headers = headers or None
                 http_event = await self.toolkit.execute_request(
                     method=ep.method,
                     path=ep.path,
