@@ -273,6 +273,11 @@ def build_canonical_report_model(run_dir: Path) -> dict[str, Any]:
             "email": sstate.get("email") or "",
             "server_user_id": sstate.get("user_id"),
             "status": a.get("status", ""),
+            "manifest_total_requests": (
+                int(sstate["total_requests"])
+                if sstate.get("total_requests") is not None
+                else None
+            ),
             "total_requests": int(sstate.get("total_requests") or 0),
             "preferred_tags": (a.get("preferences") or {}).get("preferred_tags", []),
         }
@@ -679,7 +684,10 @@ def build_canonical_report_model(run_dir: Path) -> dict[str, Any]:
     agents_list = []
     for aid in sorted(actors_by_id.keys()):
         info = dict(actors_by_id[aid])
-        info["trace_request_count"] = int(trace_requests_by_actor.get(aid, 0))
+        trace_cnt = int(trace_requests_by_actor.get(aid, 0))
+        info["trace_request_count"] = trace_cnt
+        if info.get("manifest_total_requests") is None:
+            info["total_requests"] = trace_cnt
         info["actions"] = agent_actions.get(aid, [])
         agents_list.append(info)
 
@@ -767,10 +775,22 @@ def validate_report_model(model: dict[str, Any]) -> dict[str, Any]:
     )
 
     actor_req_sum = sum(int(a.get("total_requests") or 0) for a in agents)
+    trace_req_sum = sum(int(a.get("trace_request_count") or 0) for a in agents)
+    manifest_mismatches = [
+        a["actor_id"]
+        for a in agents
+        if a.get("manifest_total_requests") is not None
+        and int(a["manifest_total_requests"]) != int(a.get("trace_request_count") or 0)
+    ]
+    omitted_manifest_cnt = sum(1 for a in agents if a.get("manifest_total_requests") is None)
     _add(
         "actor_request_reconciliation",
-        actor_req_sum == total_req,
-        f"sum(actor.total_requests)={actor_req_sum}, total_requests={total_req}",
+        actor_req_sum == total_req and trace_req_sum == total_req and len(manifest_mismatches) == 0,
+        (
+            f"sum(actor.total_requests)={actor_req_sum}, sum(trace_counts)={trace_req_sum}, "
+            f"total_requests={total_req}, manifest_mismatches={len(manifest_mismatches)}, "
+            f"manifest_omitted_backfilled={omitted_manifest_cnt}"
+        ),
     )
 
     total_actions = int(model.get("total_recorded_actions") or 0)

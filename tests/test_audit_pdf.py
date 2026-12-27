@@ -287,3 +287,90 @@ def test_validate_audit_pdf_detects_tampered_embedded_ledger(tmp_path: Path) -> 
     sha_check = next(c for c in res["checks"] if c["check"] == "ledger_sha256_integrity")
     assert sha_check["passed"] is False
 
+
+def test_mark_failed_flushes_total_requests_and_model_backfills_omitted_manifest_counts(tmp_path: Path) -> None:
+    from crucible.engine.http_tools import AgentMemory
+    from crucible.sim.population import ActorRecord, ActorSession
+    from crucible.sim.roles import RoleDefinition
+
+    rec = ActorRecord(
+        actor_id="customer_0001",
+        role="customer",
+        persona_id="customer_buyer",
+        credentials_ref="cred_customer_0001",
+        rng_seed=42,
+    )
+    mem = AgentMemory(agent_id="customer_0001")
+    mem.total_requests = 7
+    mem.network_error_count = 1
+    sess = ActorSession(
+        record=rec,
+        memory=mem,
+        credentials_ref="cred_customer_0001",
+        role_definition=RoleDefinition(name="customer"),
+    )
+    sess.mark_failed("ReadError")
+    assert rec.session_state["total_requests"] == 7
+    assert rec.session_state["network_error_count"] == 1
+
+    # Also verify reporting/model.py reconciles legacy runs where a failed actor omitted total_requests
+    run_dir = tmp_path / "sim_legacy_failed"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "schema_version": "1.0.0",
+        "run_id": "sim_legacy_failed",
+        "repo_name": "logeon",
+        "target_base_url": "http://127.0.0.1:8000",
+        "seed": 7,
+        "role_counts": {"customer": 2},
+        "concurrency": 2,
+        "rps_limit": 20.0,
+        "metrics": {
+            "elapsed_seconds": 5.0,
+            "population_total": 2,
+            "actors_authenticated": 2,
+            "actors_retired": 1,
+            "actors_failed": 1,
+            "peak_active_actors": 2,
+            "concurrency_limit": 2,
+            "rps_limit": 20.0,
+            "total_requests": 3,
+            "achieved_rps": 0.6,
+            "workflows_started": 2,
+            "workflows_completed": 1,
+            "workflows_failed": 1,
+            "workflows_abandoned": 0,
+            "action_total": 3,
+            "action_failed": 1,
+            "action_failure_rate": 0.33,
+            "intelligence": {"tier1_parametric_decisions": 1, "tier3_llm_decisions": 0, "llm_fallbacks": 0},
+        },
+        "actors": [
+            {
+                "actor_id": "customer_0001",
+                "role": "customer",
+                "persona_id": "customer_buyer",
+                "session_state": {"display_name": "Ok User", "username": "u1", "user_id": "u-1", "total_requests": 2},
+                "status": "retired",
+            },
+            {
+                "actor_id": "customer_0002",
+                "role": "customer",
+                "persona_id": "customer_buyer",
+                "session_state": {"display_name": "Failed User", "username": "u2", "user_id": "u-2", "last_error": "ReadError"},
+                "status": "failed",
+            },
+        ],
+    }
+    (run_dir / "sim_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    traces = [
+        {"agent_id": "customer_0001", "method": "GET", "endpoint_id": "GET:/api/v1/events", "status_code": 200, "latency_ms": 12.0, "response_body": []},
+        {"agent_id": "customer_0001", "method": "GET", "endpoint_id": "GET:/api/v1/bookings/me", "status_code": 200, "latency_ms": 15.0, "response_body": []},
+        {"agent_id": "customer_0002", "method": "GET", "endpoint_id": "GET:/api/v1/events", "status_code": None, "latency_ms": 2500.0, "error": "ReadError"},
+    ]
+    (run_dir / "traces.jsonl").write_text(chr(10).join(json.dumps(t) for t in traces) + chr(10), encoding="utf-8")
+
+    model = build_canonical_report_model(run_dir)
+    val = validate_report_model(model)
+    assert val["passed"], val
+

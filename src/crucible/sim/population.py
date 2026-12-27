@@ -176,12 +176,24 @@ class ActorSession:
             }
         )
 
+    def _sync_request_counters(self) -> None:
+        self.record.session_state.update(
+            {
+                "total_requests": self.memory.total_requests,
+                "error_4xx_count": self.memory.error_4xx_count,
+                "error_5xx_count": self.memory.error_5xx_count,
+                "network_error_count": self.memory.network_error_count,
+            }
+        )
+
     def mark_failed(self, reason: str) -> None:
         self.record.status = ActorStatus.FAILED
+        self._sync_request_counters()
         self.record.session_state["last_error"] = reason
 
     def mark_retired(self) -> None:
         self.record.status = ActorStatus.RETIRED
+        self._sync_request_counters()
         self.record.session_state["session_invalidated"] = True
 
 
