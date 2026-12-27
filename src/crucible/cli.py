@@ -518,38 +518,98 @@ def simulate(
 
 @app.command("report")
 def report(
-    run_dir: Path = typer.Argument(..., exists=True, file_okay=False, dir_okay=True, help="Path to a Crucible simulation run directory (containing sim_manifest.json and traces.jsonl)."),
-    output: Path | None = typer.Option(None, "--output", "-o", help="Output PDF file path (defaults to <run_dir>/<run_id>_audit_dossier.pdf)."),
-    max_entities: int = typer.Option(500, "--max-entities", help="Max entities rendered in the PDF index table (all entities remain in the embedded JSON ledger)."),
-    max_agents: int | None = typer.Option(None, "--max-agents", help="Optional cap on agents rendered in PDF pages (embedded JSON always keeps 100% of agents)."),
+    target: str = typer.Argument(..., help="Simulation run directory path, OR 'validate' followed by a run directory or PDF path."),
+    validate_path: Path | None = typer.Argument(None, help="Run directory or PDF file to validate when using `crucible report validate <path>`."),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Output PDF file path (only used when --mode is grouped or full)."),
+    mode: str = typer.Option("grouped", "--mode", "-m", help="PDF layout mode: 'grouped' (default), 'full', or 'both' (generates both from the same canonical model)."),
+    min_agents: int = typer.Option(1, "--min-agents", help="Only print entities with at least N unique agents in the grouped table."),
+    max_entities: int = typer.Option(180, "--max-entities", help="Max entities rendered in the PDF grouped table."),
+    spotlights: int = typer.Option(15, "--spotlights", help="Number of top entities given narrative spotlight cards."),
+    sample_reviews: int = typer.Option(30, "--sample-reviews", help="Number of stratified reviews rendered in Section 7."),
+    max_agents: int | None = typer.Option(None, "--max-agents", help="Optional cap on agents printed in --mode full."),
 ) -> None:
-    """Generate a multi-page hybrid PDF Audit Dossier with an embedded machine-readable JSON ledger."""
-    from crucible.sim.audit_pdf import generate_audit_pdf
+    """Generate reconciled, tamper-evident PDF reports or run `crucible report validate <run_dir|pdf>`."""
+    from crucible.reporting.model import build_canonical_report_model, validate_report_model
+    from crucible.reporting.pdf_renderer import generate_audit_pdf, validate_audit_pdf
 
-    info = generate_audit_pdf(
-        run_dir,
-        output_pdf=output,
-        max_entities_in_pdf=max_entities,
-        max_agents_in_pdf=max_agents,
-    )
-    console.print(
-        f"[bold green]Generated Audit PDF:[/bold green] {info['pdf_path']}\n"
-        f"  Pages: {info['pages']} | Size: {info['size_mb']} MB | "
-        f"Actors: {info['total_actors']} | Actions: {info['total_actions']} | "
-        f"Distinct Entities: {info['distinct_entities']} | Attachment: {info['embedded_attachment']}"
-    )
+    if target.strip().lower() == "validate":
+        if validate_path is None or not validate_path.exists():
+            console.print("[bold red]Error:[/bold red] Provide an existing run directory or PDF file: `crucible report validate <path>`")
+            raise typer.Exit(code=1)
+
+        if validate_path.is_file() and validate_path.suffix.lower() == ".pdf":
+            res = validate_audit_pdf(validate_path)
+            status_tag = "[bold green]PASSED[/bold green]" if res["passed"] else "[bold red]FAILED[/bold red]"
+            console.print(f"PDF Audit Validation ({validate_path.name}): {status_tag} ({res['checks_passed']}/{res['checks_total']} checks)")
+            for c in res["checks"]:
+                mark = "[green]PASS[/green]" if c["passed"] else "[red]FAIL[/red]"
+                console.print(f"  [{mark}] {c['check']:30} -> {c['detail']}")
+            if not res["passed"]:
+                raise typer.Exit(code=1)
+            return
+
+        # Validate a run directory's canonical model + any generated PDFs inside it
+        model = build_canonical_report_model(validate_path)
+        mres = validate_report_model(model)
+        status_tag = "[bold green]PASSED[/bold green]" if mres["passed"] else "[bold red]FAILED[/bold red]"
+        console.print(f"Canonical Report Validation ({model['run_id']}): {status_tag} ({mres['checks_passed']}/{mres['checks_total']} checks)")
+        for c in mres["checks"]:
+            mark = "[green]PASS[/green]" if c["passed"] else "[red]FAIL[/red]"
+            console.print(f"  [{mark}] {c['check']:30} -> {c['detail']}")
+        all_ok = mres["passed"]
+
+        for pdf_file in sorted(validate_path.glob("*.pdf")):
+            pres = validate_audit_pdf(pdf_file)
+            ptag = "[bold green]PASSED[/bold green]" if pres["passed"] else "[bold red]FAILED[/bold red]"
+            console.print(f"\nPDF Check ({pdf_file.name}, {pres['pages']} pages): {ptag} ({pres['checks_passed']}/{pres['checks_total']})")
+            for c in pres["checks"]:
+                if not c["passed"] or c["check"] in {"ledger_sha256_integrity", "pdf_bookmarks_present", "no_trailing_blank_page", "no_unresolved_placeholders"}:
+                    mark = "[green]PASS[/green]" if c["passed"] else "[red]FAIL[/red]"
+                    console.print(f"  [{mark}] {c['check']:30} -> {c['detail']}")
+            all_ok = all_ok and pres["passed"]
+        if not all_ok:
+            raise typer.Exit(code=1)
+        return
+
+    run_dir = Path(target)
+    if not run_dir.is_dir():
+        console.print(f"[bold red]Error:[/bold red] Run directory not found: {run_dir}")
+        raise typer.Exit(code=1)
+
+    canonical_model = build_canonical_report_model(run_dir)
+    modes = ["grouped", "full"] if mode.strip().lower() == "both" else [mode.strip().lower()]
+    for m in modes:
+        info = generate_audit_pdf(
+            run_dir,
+            output_pdf=output if len(modes) == 1 else None,
+            mode=m,
+            min_agents_in_table=min_agents,
+            max_entities_in_pdf=max_entities,
+            spotlight_entities=spotlights,
+            sample_reviews_in_pdf=sample_reviews,
+            max_agents_in_pdf=max_agents,
+            canonical_model=canonical_model,
+        )
+        console.print(
+            f"[bold green]Generated {info['mode'].title()} Audit PDF:[/bold green] {info['pdf_path']}\n"
+            f"  Pages: {info['pages']} | Bookmarks: {info['bookmarks']} | Size: {info['size_mb']} MB | "
+            f"SHA-256: {info['ledger_sha256'][:16]}... | Gate: {'PASSED' if info['validation_passed'] else 'FAILED'}"
+        )
+
+
+
 
 
 @app.command("query")
 def query_pdf(
-    pdf_path: Path = typer.Argument(..., exists=True, file_okay=True, dir_okay=False, help="Path to a Crucible Audit Dossier PDF."),
-    entity: str | None = typer.Option(None, "--entity", "-e", help="Search by entity title/name or ID (e.g. 'Interstellar', 'Seat B14', '2688')."),
+    pdf_path: Path = typer.Argument(..., exists=True, file_okay=True, dir_okay=False, help="Path to a Crucible Audit PDF."),
+    entity: str | None = typer.Option(None, "--entity", "-e", help="Search by entity title/name or ID (e.g. 'Star Wars', 'Seat B14', '589')."),
     agent: str | None = typer.Option(None, "--agent", "-a", help="Inspect a specific agent by actor_id, username, or display name (e.g. 'user_0234')."),
     kind: str | None = typer.Option(None, "--kind", "-k", help="Filter by action kind (rate, review, watchlist_add, booking, order, event_log)."),
     endpoint: str | None = typer.Option(None, "--endpoint", help="Filter actions whose endpoint_id contains this substring (e.g. '/ratings')."),
     top: int = typer.Option(15, "--top", help="Number of top entities to display when no --entity or --agent filter is given."),
 ) -> None:
-    """Query exact entity counts or per-agent activity directly from a Crucible PDF dossier."""
+    """Query exact entity counts, rating distributions, or per-agent activity directly from a Crucible PDF."""
     from crucible.sim.audit_pdf import query_audit_pdf
 
     res = query_audit_pdf(
@@ -566,7 +626,9 @@ def query_pdf(
             f"[bold]Entity Query:[/bold] {res['query']} | "
             f"[bold cyan]Unique Agents:[/bold cyan] {res['unique_agents']} | "
             f"Total Actions: {res['total_actions']} | "
-            f"Avg Rating: {res['avg_rating']} | Breakdown: {res['by_action_kind']}"
+            f"Avg Rating: {res['avg_rating']} | "
+            f"Ratings By Score: {res.get('rating_distribution', {})} | "
+            f"Breakdown: {res['by_action_kind']}"
         )
         for act in res["actions"][:25]:
             det = act.get("details") or {}
@@ -589,12 +651,16 @@ def query_pdf(
             f"[bold]Run {res['run_id']}[/bold] | Actors: {res['total_actors']} | "
             f"Actions: {res['total_actions']} | Distinct Entities: {res['distinct_entities']}"
         )
+        if res.get("global_rating_distribution"):
+            console.print(f"  Global Ratings: {res['global_rating_distribution']}")
         for idx, ent in enumerate(res["top_entities"], 1):
+            rdist = ent.get("rating_distribution") or {}
             console.print(
                 f"  {idx:2d}. [{ent['entity_id']}] {ent['entity_label']} - "
-                f"{ent['unique_agents']} agents | avg_rating={ent['avg_rating']} (n={ent['rating_count']}) | "
-                f"reviews={ent['review_count']} | {ent['by_action_kind']}"
+                f"{ent['unique_agents']} agents | reviews={ent['review_count']} | "
+                f"avg={ent['avg_rating']} | scores={rdist} | {ent['by_action_kind']}"
             )
+
 
 
 if __name__ == "__main__":
