@@ -173,11 +173,19 @@ def _infer_action_kind(method: str, endpoint_id: str) -> str:
         return "rating_delete" if m == "DELETE" else "rate"
     if "watchlist" in low:
         return "watchlist_remove" if m == "DELETE" else "watchlist_add"
+    if "queue" in low:
+        return "queue_leave" if m == "DELETE" else "queue_join"
+    if "webhook" in low:
+        return "payment_webhook" if "payment" in low else "webhook"
+    if "checkout" in low:
+        return "checkout"
+    if "/holds" in low or low.endswith("/hold"):
+        return "hold_cancel" if m == "DELETE" else "seat_hold"
     if "booking" in low or "seat" in low or "ticket" in low:
         return "booking_cancel" if m == "DELETE" else "booking"
-    if "order" in low or "cart" in low or "checkout" in low:
+    if "order" in low or "cart" in low:
         return "order_cancel" if m == "DELETE" else "order"
-    if "event" in low:
+    if low.rstrip("/").endswith("/events"):
         return "event_log"
     if m == "DELETE":
         return "delete"
@@ -332,6 +340,22 @@ def build_canonical_report_model(run_dir: Path) -> dict[str, Any]:
     manifest_p50 = _first_present(raw_metrics, "p50_ms", "latency_p50_ms")
     manifest_p95 = _first_present(raw_metrics, "p95_ms", "latency_p95_ms")
 
+    # Build child-transaction -> parent-entity map (e.g. booking_id -> event_id) from captured responses
+    child_to_parent: dict[str, str] = {}
+    _parent_keys = ("event_id", "movie_id", "merchant_id", "restaurant_id", "product_id", "listing_id")
+    _child_keys = ("booking_id", "order_id", "ticket_id", "id")
+    for ev in raw_events:
+        rb = ev.get("response_body")
+        if not isinstance(rb, dict):
+            continue
+        p_id = next((str(rb[pk]) for pk in _parent_keys if rb.get(pk) is not None and not isinstance(rb[pk], (dict, list, bool))), None)
+        if p_id is None:
+            continue
+        for ck in _child_keys:
+            cv = rb.get(ck)
+            if cv is not None and not isinstance(cv, (dict, list, bool)) and str(cv) != p_id:
+                child_to_parent[str(cv)] = p_id
+
     # Pass 2: Normalize every mutating action
     actions: list[dict[str, Any]] = []
     agent_actions: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -368,7 +392,17 @@ def build_canonical_report_model(run_dir: Path) -> dict[str, Any]:
 
         items_to_record = sub_items if sub_items else [req_body if isinstance(req_body, dict) else {}]
         for sub_obj in items_to_record:
-            ent_id = _extract_entity_id_from_event(ev, body_override=sub_obj if sub_items else None)
+            ent_id = None
+            if isinstance(resp_body, dict):
+                for pk in _parent_keys:
+                    pv = resp_body.get(pk)
+                    if pv is not None and not isinstance(pv, (dict, list, bool)):
+                        ent_id = str(pv)
+                        break
+            if ent_id is None:
+                ent_id = _extract_entity_id_from_event(ev, body_override=sub_obj if sub_items else None)
+            if ent_id is not None and ent_id in child_to_parent:
+                ent_id = child_to_parent[ent_id]
             ent_label = entity_catalog.get(ent_id, "") if ent_id is not None else ""
             if not ent_label and isinstance(resp_body, dict):
                 for lk in _LABEL_KEYS:
