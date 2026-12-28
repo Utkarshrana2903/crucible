@@ -665,3 +665,21 @@ def query_pdf(
 
 if __name__ == "__main__":
     app()
+
+
+@app.command("ui")
+def ui(
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind host (defaults to localhost-only)."),
+    port: int = typer.Option(8787, "--port", help="Port for the Crucible Control Plane."),
+    open_browser: bool = typer.Option(True, "--open/--no-open", help="Open browser automatically."),
+) -> None:
+    """Launch the local Crucible Web Control Plane."""
+    import threading
+    import webbrowser
+    import uvicorn
+
+    url = f"http://{host}:{port}"
+    typer.echo(f"Starting Crucible Control Plane at {url}")
+    if open_browser:
+        threading.Timer(0.9, lambda: webbrowser.open(url)).start()
+    uvicorn.run("crucible.web.app:create_app", factory=True, host=host, port=port, log_level="info")
