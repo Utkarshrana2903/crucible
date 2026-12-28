@@ -1,15 +1,22 @@
 from __future__ import annotations
 
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from crucible.web.findings_api import (
+    build_test_findings_sync,
+    compare_runs_sync,
+    export_findings_csv_sync,
+    export_findings_pdf_path_sync,
+)
 from crucible.web.reports_api import (
     execute_reproducer_sync,
     generate_reports_sync,
@@ -346,6 +353,56 @@ def create_app() -> FastAPI:
         limit: int = Query(default=80, ge=1, le=300),
     ) -> list[dict[str, Any]]:
         return search_run_traces(run_id, q=q, status=status, limit=limit)
+
+
+    # --- Test Findings Deep Analytics & Exports (JSON / CSV / PDF) ---
+    @app.get("/api/runs/{run_id}/findings")
+    async def api_get_test_findings(run_id: str) -> dict[str, Any]:
+        data = await run_in_thread(build_test_findings_sync, run_id)
+        if data is None:
+            raise HTTPException(status_code=404, detail=f"Run not found: {run_id}")
+        return data
+
+    @app.get("/api/runs/{run_id}/findings/compare")
+    async def api_compare_findings(
+        run_id: str,
+        baseline_run_id: str = Query(..., min_length=1),
+    ) -> dict[str, Any]:
+        try:
+            return await run_in_thread(compare_runs_sync, run_id, baseline_run_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/runs/{run_id}/findings/export")
+    async def api_export_findings(
+        run_id: str,
+        format: str = Query(default="json"),
+    ):
+        fmt = format.strip().lower()
+        try:
+            if fmt == "json":
+                data = await run_in_thread(build_test_findings_sync, run_id)
+                if data is None:
+                    raise HTTPException(status_code=404, detail=f"Run not found: {run_id}")
+                body = json.dumps(data, indent=2).encode("utf-8")
+                return Response(
+                    content=body,
+                    media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{run_id}_test_findings.json"'},
+                )
+            if fmt == "csv":
+                fname, body = await run_in_thread(export_findings_csv_sync, run_id)
+                return Response(
+                    content=body,
+                    media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+                )
+            if fmt == "pdf":
+                pdf_path = await run_in_thread(export_findings_pdf_path_sync, run_id)
+                return FileResponse(pdf_path, filename=pdf_path.name, media_type="application/pdf")
+            raise HTTPException(status_code=400, detail="format must be json, csv, or pdf.")
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     # --- Slice 2: Stage 4 Verification & Reproducers ---
     @app.get("/api/runs/{run_id}/verify")
