@@ -1,0 +1,54 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Instrument Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-canvas: #0E1013;
+  --bg-panel: #15181E;
+  --bg-card: #1E222B;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+}
+
+html, body, #root {
+  height: 100%;
+  background: var(--bg-canvas);
+  font-family: var(--font-sans);
+}
+
+.mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Comfortable, readable native dropdown menus on Windows/Linux/macOS */
+select {
+  font-size: 0.875rem;
+  line-height: 1.4;
+  min-height: 2.25rem;
+}
+
+select option {
+  background-color: #15181E;
+  color: #E6EAF2;
+  font-size: 0.9rem;
+  padding: 6px 10px;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0E1013;
+}
+::-webkit-scrollbar-thumb {
+  background: #2B313E;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3A4254;
+}
