@@ -123,6 +123,11 @@ export const api = {
   }) => req<RunDetail>("/api/runs/start", { method: "POST", body: JSON.stringify(payload) }),
   abortRun: (runId: string) => req<RunDetail>(`/api/runs/${encodeURIComponent(runId)}/abort`, { method: "POST" }),
 
+  // Test Findings & Compare
+  getFindings: (runId: string) => req<Record<string, any>>(`/api/runs/${encodeURIComponent(runId)}/findings`),
+  compareRuns: (runId: string, baselineRunId: string) =>
+    req<Record<string, any>>(`/api/runs/${encodeURIComponent(runId)}/findings/compare?baseline_run_id=${encodeURIComponent(baselineRunId)}`),
+
   // Slice 2: Verification & Reports
   getVerification: (runId: string) => req<VerificationReport>(`/api/runs/${encodeURIComponent(runId)}/verify`),
   runReproducer: (runId: string, filename: string, target_url?: string) =>

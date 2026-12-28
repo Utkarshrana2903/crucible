@@ -15,7 +15,7 @@ import { api } from "./api";
 import { WorkspacesView } from "./components/WorkspacesView";
 import { MissionControlView } from "./components/MissionControlView";
 import { RunHistoryView } from "./components/RunHistoryView";
-import { VerificationView } from "./components/VerificationView";
+import { TestFindingsView } from "./components/TestFindingsView";
 import { ReportsLedgerView } from "./components/ReportsLedgerView";
 import { DiscoveryAuthView } from "./components/DiscoveryAuthView";
 import { WorkflowBuilderView } from "./components/WorkflowBuilderView";
@@ -118,7 +118,7 @@ export default function App() {
     { id: "discovery", label: "Discovery & Auth", icon: Radar, step: "02" },
     { id: "workflows", label: "Workflow Builder", icon: GitBranch, step: "03" },
     { id: "mission", label: "Mission Control", icon: Activity, step: "04" },
-    { id: "verify", label: "Verification", icon: ShieldCheck, step: "05" },
+    { id: "verify", label: "Test Findings", icon: ShieldCheck, step: "05" },
     { id: "reports", label: "Reports & Ledger", icon: FileCheck2, step: "06" },
     { id: "history", label: "Run History", icon: History, step: "ALL" },
   ];
@@ -266,7 +266,7 @@ export default function App() {
               <RunHistoryView workspaces={workspaces} runs={runs} onRefresh={refreshAll} />
             )}
             {tab === "verify" && (
-              <VerificationView runs={runs} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} />
+              <TestFindingsView runs={runs} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} />
             )}
             {tab === "reports" && (
               <ReportsLedgerView

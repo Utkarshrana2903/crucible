@@ -95,14 +95,15 @@ export function WalkthroughView({
     {
       num: "05",
       tab: "verify",
-      title: "Triage Stage 4 Findings & Reproducers",
-      subtitle: "Inspect caught bugs and replay them in one click.",
+      title: "Deep-Dive Test Findings, Replay & Regression Diffs",
+      subtitle: "Inspect performance headroom, transaction stories, bugs, and exports ? even on green runs.",
       icon: ShieldCheck,
       done: runCount > 0,
-      cta: "Open Verification",
+      cta: "Open Test Findings",
       bullets: [
-        "Review severity-grouped findings (5xx crashes, auth leaks, latency spikes, invariant breaks) alongside their JSON evidence payloads.",
-        "Copy the minimal cURL script or run the exported pytest regression test right inside the browser.",
+        "Overview & Bottlenecks: check latency budget headroom, p99/p50 tail jitter, slowest endpoint outliers, role utilization, and domain outcomes.",
+        "Journey & WorldBus: inspect step-by-step workflow funnels, cross-role handoff wait times, partition load bars, and correlated multi-actor transaction timelines.",
+        "Bugs, Compare & Export: replay Stage 4 cURL/pytest reproducers, diff p95 regressions against any baseline run, or export JSON, CSV, and Audit PDF.",
       ],
     },
     {
@@ -140,6 +141,14 @@ export function WalkthroughView({
     {
       term: "Seeded Account Pool",
       desc: "Pre-existing test accounts (like fixed kitchen owners or zone riders) bound to a role in roles.yaml alongside dynamically registered customer accounts.",
+    },
+    {
+      term: "Tail-Latency Jitter (p99/p50)",
+      desc: "Ratio between 99th-percentile and median response times. A ratio above 5x flags erratic tail spikes caused by DB locks or pool exhaustion even when average latency looks healthy.",
+    },
+    {
+      term: "Correlated Journey Replay",
+      desc: "Reconstructs the complete multi-actor story of a single entity (like one order from customer checkout to kitchen prep to rider delivery) with exact millisecond offsets.",
     },
     {
       term: "LLM Ratio (0% - 100%)",
