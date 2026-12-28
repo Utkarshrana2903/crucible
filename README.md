@@ -3,11 +3,34 @@
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![Package Manager: uv](https://img.shields.io/badge/uv-managed-5A4FCF)
 ![Tests: 90 passing](https://img.shields.io/badge/pytest-90%20passed-brightgreen)
-![Multi-Role Simulation](https://img.shields.io/badge/WorldBus-partitioned%20multi--role-orange)
+![Verified Scale](https://img.shields.io/badge/verified-3,069%20actors%20%7C%2030,660%20reqs-orange)
 
 Repo-agnostic **Hybrid Traffic, Multi-Role World Simulation & Verification Engine**.
 
-Point Crucible at any backend repository and a running base URL to automatically discover APIs, compile deterministic load scripts (k6/Locust), run high-scale multi-role agent swarms with event-driven cross-role handoffs, verify invariants, emit minimal `curl` / `pytest` reproducers, and generate SHA-256-verified audit PDFs.
+Point Crucible at any backend repository and a running base URL to discover APIs, compile deterministic load scripts (k6/Locust), run high-scale single-role or multi-role agent swarms, verify system invariants, emit minimal `curl` / `pytest` reproducers, and generate SHA-256-verified audit PDFs.
+
+---
+
+## Verified Scale Benchmarks
+
+Benchmarked end-to-end across **3 production-style backend architectures** totaling **3,069 simulated accounts**, **30,660 HTTP requests**, **4,797/4,800 completed workflows**, and **13,094 audited domain actions** -- with **12/12 canonical reconciliation** and **17/17 PDF integrity checks** passing on every run. Full breakdown in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
+
+| Target App | Workload Pattern | Scale | Workflows | Latency (p50 / p95) | Verification & PDFs |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Sieve**<br>`sim_20261226_121142` | Single-role (ratings & reviews) | 1,000 actors<br>8,000 reqs | 1,000 / 1,000<br>(100.0%) | 39.2 ms /<br>2,090.0 ms | Gate `12/12`<br>PDFs `21p / 115p (17/17)` |
+| **Logeon**<br>`sim_20261227_121606` | Single-role (seat hold + webhook) | 1,000 actors<br>8,391 reqs | 997 / 1,000<br>(99.7%) | 754.8 ms /<br>2,845.5 ms | Gate `12/12`<br>PDFs `20p / 120p (17/17)` |
+| **Dromikos**<br>`sim_20261228_094336` | 3-Role partitioned WorldBus (90/10) | 1,069 actors<br>14,269 reqs | 2,800 / 2,800<br>(100.0%) | 674.9 ms /<br>3,273.9 ms | Gate `12/12`<br>PDFs `11p / 264p (17/17)` |
+
+> **Why WorldBus is only active on Dromikos:** `WorldBus` coordinates *cross-role* async handoffs (`emits_event` -> `waits_for_event`), such as `customer -> merchant -> rider`. Sieve and Logeon execute self-contained single-role lifecycles where no downstream worker role is waiting on an event queue.
+
+### Benchmark Highlights
+
+- **Sieve (`sim_20261226_121142`) -- Content, Catalog & Reviews:** `1,000` dynamic users completed `1,000/1,000` workflows across `8,000` requests (`p50 = 39.2 ms`, `p95 = 2,090.0 ms`, `1,998` audited actions: `rate`: 500, `watchlist_add`: 333, `event_log`: 333, `review`: 333). Grouped PDF `21p` (3.19 MB, 17/17 PASSED) and Full Dossier `115p` (3.49 MB, 17/17 PASSED).
+- **Logeon (`sim_20261227_121606`) -- Ticketing & Signed Webhooks:** `1,000` dynamic users exercised seat-hold contention, HMAC-signed payment webhooks, and booking confirmation across `8,391` requests (`997/1,000` completed, `1,796` audited actions: `seat_hold`: 599, `checkout`: 399, `payment_webhook`: 398, `queue_join`: 200). Grouped PDF `20p` (3.23 MB, 17/17 PASSED) and Full Dossier `120p` (3.5 MB, 17/17 PASSED).
+- **Dromikos (`sim_20261228_094336`) -- 3-Role Marketplace with Partitioned WorldBus:** `1,069` unique accounts (`1,000` dynamic customers + `9` dedicated kitchen owners + `60` riders across 3 zones) ran `14,269` requests (`30.25 req/s`, `122.6 MB` peak RSS) with **`0` HTTP 4xx/5xx errors**, **`0.00%` action failures (`0/12,200`)**, and **`WorldBus` `1,800` published / `1,800` processed / `0` dropped**.
+  - **Fulfillment & Fairness:** `1,000` orders placed -> `900 DELIVERED` / `100 CANCELLED` / `0` stuck; all `9/9` kitchens served `102-121` orders (`5,530` units across `54/54` SKUs); all `60/60` riders delivered `14-16` orders each via FIFO round-robin consumer pooling.
+  - **Ledger Reconciliation:** Realized GMV of `INR 1,388,120.62` (`INR 1,323,670` merchant food revenue + `INR 64,450.62` settled rider earnings; AOV `INR 1,542.35`) reconciled 1:1 with the Dromikos Admin Dashboard (`INR 1,528,884.72` gross placed incl. `100` cancelled orders).
+  - **Stage 4 Verification & PDFs:** `PASSED` (`critical=0`, `high=0`, `medium=3` latency spikes on `/auth/register`, `/auth/login`, `/orders`; `6` exported reproducers). Grouped PDF `11p` (11.55 MB, 17/17 PASSED) and Full Dossier `264p` (12.12 MB, 17/17 PASSED).
 
 ---
 
@@ -15,13 +38,13 @@ Point Crucible at any backend repository and a running base URL to automatically
 
 ```mermaid
 flowchart LR
-    Repo["Target Backend Repo<br/>& Live Base URL"] --> Discover["1. Discover<br/>OpenAPI ? Tree-sitter AST<br/>? .crucible/api_graph.json"]
-    Discover --> Compile["2. Compile<br/>k6 / Locust scripts<br/>& stratified personas"]
-    Discover --> Sim["3. Simulate / Run<br/>WaveSimulationScheduler<br/>+ WorldBus + Tiered Policy"]
+    Repo[Target Backend Repo & Base URL] --> Discover[1. Discover: OpenAPI + Tree-sitter AST]
+    Discover --> Compile[2. Compile: k6 / Locust + Personas]
+    Discover --> Sim[3. Simulate: WaveScheduler + WorldBus]
     Compile --> Sim
-    Sim --> Verify["4. Verify<br/>Universal checks +<br/>invariants.yaml"]
-    Verify --> Repro["Minimal Reproducers<br/>repro_*.sh & test_repro_*.py"]
-    Sim --> Report["5. Report & Validate<br/>Grouped + Full Audit PDFs<br/>Embedded SHA-256 Ledger"]
+    Sim --> Verify[4. Verify: Universal Checks + Invariants]
+    Verify --> Repro[Minimal Reproducers: curl + pytest]
+    Sim --> Report[5. Report: Grouped & Full Audit PDFs]
 ```
 
 ### Core Capabilities
@@ -30,32 +53,12 @@ flowchart LR
 - **Load Compilation (`compile`):** Generates deterministic k6/Locust load scripts alongside stratified personas and chaos missions using Jinja templates.
 - **Event-Driven Multi-Role Simulation (`simulate` / `run`):**
   - **Dynamic & Seeded Populations (`PopulationFactory`):** Registers fresh synthetic accounts on the fly or binds pre-seeded relational accounts (`seeded_accounts`) with custom metadata injected straight into agent memory (e.g., `merchant_id`, `zone_id`).
-  - **Partitioned `WorldBus`:** Typed publish/consume queues with backpressure controls, broadcast channels, and `partition_by` routing so ownership-scoped actors (like independent merchants) receive only their own domain events without `HTTP 403` collisions.
+  - **Partitioned `WorldBus`:** Typed publish/consume queues with backpressure controls, broadcast channels, and `partition_by` routing so ownership-scoped actors receive only their own domain events without `HTTP 403` collisions.
   - **Fair Round-Robin Consumer Pooling (`WaveSimulationScheduler`):** Prevents semaphore head-of-line starvation on draining worker roles via a FIFO ring queue so every competing worker participates evenly.
   - **Declarative Branching Workflows (`workflows.yaml`):** Supports AST-sandboxed preconditions (including `actor['index']` modulo branching), `body_override`, signed dev-mode webhook propagation, and skip-safe failure rate accounting.
   - **Tiered Intelligence (`SimIntelligenceSidecar`):** Deterministic policy execution (T1) with optional LLM-backed decisions (T2/T3) and caching controlled via `--llm-ratio`.
 - **Zero-Config Verification & Reproducers (`verify`):** Checks unhandled 5xx/network faults, auth boundary leaks, latency spikes, broken idempotency, schema drift, and approved domain invariants, exporting ready-to-run `curl` and `pytest` regression reproducers.
 - **Verifiable Audit PDFs (`report` / `query`):** Builds both concise **Grouped Reports** and paginated **Full Audit Dossiers** with nested PDF bookmarks, embedded lossless JSON ledgers, SHA-256 manifest attachments, and round-trip integrity validation.
-
----
-
-## Verified 1,000+ Actor Benchmarks
-
-Tested end-to-end against three distinct backend applications. See [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) and `docs/benchmarks/` for full machine-readable summaries.
-
-| Application | Topology | Run ID | Actors (Auth/Ret/Fail) | HTTP Requests | Workflows OK | WorldBus (Pub/Proc/Drop) | Verification / Details |
-| :--- | :--- | :--- | :--- | ---: | ---: | :--- | :--- |
-| **Sieve** | Single-role Content & Rating Platform | `sim_20261226_121142` | 1,000 | 8,000 | 1,000 / 1,000 | Single-role | See [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) |
-| **Logeon** | Single-role Ticketing & Signed Webhook Checkout | `sim_20261227_121606` | 1,000 | 8,391 | 997 / 1,000 | Single-role | See [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) |
-| **Dromikos** | 3-Role Marketplace (1,000 customers + 9 kitchens + 60 riders, 90/10 split) | `sim_20261228_094336` | 1,069 (1,069 / 1,069 / 0) | 14,269 | 2,800 / 2,800 | 1,800 / 1,800 / 0 | Stage 4 `PASSED` ? Canonical `12/12` ? PDFs `17/17` |
-
-### Dromikos 3-Role Highlight (`sim_20261228_094336`)
-
-- **Throughput & Reliability:** `14,269` requests at `30.25 req/s` (concurrency `30/30`, cap `80.0/s`), `p50 = 674.91 ms`, `p95 = 3,273.92 ms`, `0.00%` action failure rate (`0 / 12,200`, excluding `1,000` intentionally skipped branch steps), `0` HTTP `4xx/5xx` errors, `122.6 MB` process RSS.
-- **Fairness & Fulfillment:** `1,000` orders placed ? `900 DELIVERED` / `100 CANCELLED` / `0` stuck; `9/9` kitchens served `102?121` orders each (`5,530` total units across `54/54` SKUs); `60/60` riders delivered `14?16` orders each via FIFO round-robin pooling.
-- **Admin Dashboard Reconciliation:** Realized GMV of `INR 1,388,120.62` (`INR 1,323,670` merchant food revenue + `INR 64,450.62` settled rider earnings; AOV `INR 1,542.35`) reconciled directly with the Dromikos Admin Dashboard (`INR 1,528,884.72` gross placed incl. `100` cancelled orders).
-- **Stage 4 Findings:** `critical=0`, `high=0`, `medium=3` latency spikes (`POST:/api/v1/auth/register` p95 `3,896.2 ms`, `POST:/api/v1/auth/login` p95 `3,133.6 ms`, `POST:/api/v1/orders` p95 `1,501.6 ms`) with `6` exported reproducers.
-- **Audit PDFs:** Grouped report (`11` pages, `11.55 MB`, `13` bookmarks) and full audit dossier (`264` pages, `12.12 MB`, `14` bookmarks) both passed `17/17` structural and SHA-256 ledger integrity checks (`sha256:e87088d6cc47aa82...`).
 
 ---
 
@@ -176,7 +179,7 @@ Every simulation writes self-contained artifacts to `<target-repo>/.crucible/run
 | `<run_id>_audit_dossier.pdf` | Paginated per-agent full audit dossier with embedded JSON ledger |
 | `reproducers/` | Minimal `repro_*.sh` (`curl`) and `test_repro_*.py` (`pytest`) scripts |
 
-`crucible report validate` enforces **12 canonical reconciliation checks** (actor uniqueness, DB identity uniqueness, workflow reconciliation, endpoint/actor request totals, action categories, rating sums, raw-trace latency validity, `WorldBus` semantics, LLM accounting, executive metrics, and grounding audit) plus **17 PDF checks** per file (including SHA-256 ledger integrity, bookmark hierarchy, no trailing blank pages, and no unresolved placeholders).
+`crucible report validate` enforces **12 canonical reconciliation checks** (actor uniqueness, DB identity uniqueness, workflow reconciliation, endpoint/actor request totals, action categories, rating sums, raw-trace latency validity, `WorldBus` semantics, LLM accounting, executive metrics, and grounding audit) plus **17 PDF checks** per file (SHA-256 ledger integrity, bookmark hierarchy, no trailing blank pages, and no unresolved placeholders).
 
 ---
 
@@ -184,26 +187,23 @@ Every simulation writes self-contained artifacts to `<target-repo>/.crucible/run
 
 ```text
 crucible/
-??? docs/
-?   ??? BENCHMARKS.md              # Cross-app 1,000+ actor benchmark summary
-?   ??? benchmarks/                # Machine-readable JSON run summaries
-??? src/crucible/
-?   ??? reporting/
-?   ?   ??? model.py               # Canonical report model, entity rollup & validation
-?   ?   ??? pdf_renderer.py        # Paginated ReportLab PDF builder & SHA-256 gate
-?   ??? sim/
-?       ??? audit_pdf.py           # Audit PDF integration
-?       ??? intelligence.py        # Tiered intelligence sidecar & cache
-?       ??? policy.py              # Behavioral policy engine
-?       ??? population.py          # Dynamic & seeded account factory
-?       ??? roles.py               # Role catalog inference
-?       ??? scheduler.py           # WaveSimulationScheduler & FIFO round-robin pool
-?       ??? schemas.py             # Role, workflow & action schemas
-?       ??? workflows.py           # Cross-role WorkflowEngine & AST preconditions
-?       ??? world_bus.py           # Typed event bus with partitioned queues
-??? templates/                     # Jinja templates for scripts & reproducers
-??? tests/                         # Pytest suite (90 tests)
-??? pyproject.toml
+|-- docs/
+|   |-- BENCHMARKS.md              # Cross-application benchmark breakdown
+|   \-- benchmarks/                # Machine-readable JSON run summaries
+|-- src/crucible/
+|   |-- ast_core/
+|   |-- compiler/                  # Deterministic k6/Locust script and persona compiler
+|   |-- core/                      # API graph schema, settings, and shared runtime primitives
+|   |-- discovery/                 # OpenAPI fast-path, Tree-sitter AST extractor, and edge synthesis
+|   |-- engine/
+|   |-- reporting/                 # Canonical report model, paginated ReportLab PDFs & SHA-256 ledger gate
+|   |-- sim/                       # Multi-role WorldBus, PopulationFactory, WorkflowEngine & WaveSimulationScheduler
+|   |-- verifier/                  # Zero-config universal checks, invariant runner & minimal reproducers
+|   |-- cli.py                     # Typer CLI entrypoint (discover, compile, run, simulate, verify, report, query)
+|   \-- config.py
+|-- templates/                     # Jinja templates for load scripts & reproducers
+|-- tests/                         # Pytest regression suite (90 tests)
+\-- pyproject.toml
 ```
 
 ---
