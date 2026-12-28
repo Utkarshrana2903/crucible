@@ -42,6 +42,10 @@ from crucible.verifier.invariant_runner import UnsafeExpressionError, safe_eval_
 ID_FIELD_HINTS: tuple[str, ...] = (
     "movie_id",
     "event_id",
+    "merchant_id",
+    "menu_item_id",
+    "rider_id",
+    "zone_id",
     "show_id",
     "store_id",
     "product_id",
@@ -460,6 +464,7 @@ class WorkflowEngine:
             "vars": dict(session.memory.variables),
             "actor": {
                 "actor_id": session.actor_id,
+                "index": int(session.actor_id.rsplit("_", 1)[-1]) if session.actor_id.rsplit("_", 1)[-1].isdigit() else 0,
                 "role": session.role,
                 "persona_id": session.record.persona_id,
                 "traits": dict(session.record.traits),
@@ -554,10 +559,78 @@ class WorkflowEngine:
                 body[field_name] = f"crucible-{session.actor_id}-{uuid4().hex[:14]}"
                 continue
 
+            if low in {"latitude", "delivery_lat", "lat"}:
+                rng = self.policy._get_rng(session.record)
+                base_lat = selected_dict.get("latitude") or session.memory.get_var("latitude") or 28.6768
+                try:
+                    body[field_name] = round(float(base_lat) + rng.uniform(-0.02, 0.02), 6)
+                except (TypeError, ValueError):
+                    body[field_name] = 28.6768
+                continue
+
+            if low in {"longitude", "delivery_lng", "lng", "lon"}:
+                rng = self.policy._get_rng(session.record)
+                base_lng = selected_dict.get("longitude") or session.memory.get_var("longitude") or 77.4436
+                try:
+                    body[field_name] = round(float(base_lng) + rng.uniform(-0.02, 0.02), 6)
+                except (TypeError, ValueError):
+                    body[field_name] = 77.4436
+                continue
+
+            if low in {"delivery_address", "address"} and p_schema.get("type") in {"string", None}:
+                rng = self.policy._get_rng(session.record)
+                city = selected_dict.get("city") or "Ghaziabad"
+                sector = rng.randint(1, 24)
+                flat = rng.randint(101, 908)
+                body[field_name] = f"Flat {flat}, Tower {rng.choice(['A','B','C','D'])}, Sector {sector}, {city}"
+                continue
+
+            if low == "zone_id":
+                zval = (
+                    (consumed_event.payload.get("zone_id") if consumed_event else None)
+                    or selected_dict.get("zone_id")
+                    or session.memory.get_var("zone_id")
+                )
+                if zval is not None:
+                    body[field_name] = str(zval)
+                    continue
+
             # Nested list of objects OR arrays of live sub-resource IDs (e.g. event_seat_ids, item_ids)
             if p_schema.get("type") == "array" and isinstance(p_schema.get("items"), dict):
                 item_schema = p_schema["items"]
                 if item_schema.get("type") == "object":
+                    item_props = item_schema.get("properties") if isinstance(item_schema.get("properties"), dict) else {}
+                    rel_id_keys = [k for k in item_props if k.lower().endswith("_id")]
+                    rel_pool = (
+                        session.memory.get_var("last_related_items")
+                        or session.memory.get_var("menu_items")
+                        or []
+                    )
+                    if rel_id_keys and isinstance(rel_pool, list) and rel_pool and isinstance(rel_pool[0], dict):
+                        avail = [
+                            it for it in rel_pool
+                            if it.get("is_available", True) is not False
+                            and str(it.get("status", "available")).lower() not in {"unavailable", "sold_out", "inactive", "closed"}
+                        ] or list(rel_pool)
+                        rng = self.policy._get_rng(session.record)
+                        min_n = int(p_schema.get("minItems") or 1)
+                        max_n = min(3, int(p_schema.get("maxItems") or 3), len(avail))
+                        k = rng.randint(min(min_n, max_n), max(1, max_n))
+                        picked_items = rng.sample(avail, k)
+                        bound_list: list[dict[str, Any]] = []
+                        for pit in picked_items:
+                            obj = await self._bind_schema_object(item_schema, session, consumed_event)
+                            pid = extract_item_id(pit)
+                            if pid is not None:
+                                for rk in rel_id_keys:
+                                    rlow = rk.lower()
+                                    if pit.get(rk) is not None:
+                                        obj[rk] = self._coerce_type(pit[rk], item_props.get(rk, {}))
+                                    elif rlow not in {"merchant_id", "store_id", "user_id", "customer_id"}:
+                                        obj[rk] = self._coerce_type(pid, item_props.get(rk, {}))
+                            bound_list.append(obj)
+                        body[field_name] = bound_list
+                        continue
                     body[field_name] = [await self._bind_schema_object(item_schema, session, consumed_event)]
                     continue
                 if low.endswith("_ids") or low in {"ids", "seats", "seat_ids"}:
@@ -851,11 +924,47 @@ class WorkflowEngine:
                     if chosen.get(id_key) is not None:
                         session.memory.set_var(id_key, chosen[id_key])
                         emitted_payload[id_key] = chosen[id_key]
+                for geo_k in ("zone_id", "latitude", "longitude"):
+                    if chosen.get(geo_k) is not None:
+                        session.memory.set_var(geo_k, chosen[geo_k])
+                        emitted_payload.setdefault(geo_k, chosen[geo_k])
             return emitted_payload
 
         # 2. Single-object response -> extract IDs & domain fields
         if isinstance(resp_body, dict):
-            primary_id = extract_item_id(resp_body)
+            for list_key in ("menu_items", "items", "seats", "variants", "products", "options"):
+                nested_list = resp_body.get(list_key)
+                if isinstance(nested_list, list) and nested_list and isinstance(nested_list[0], dict):
+                    session.memory.set_var("last_related_items", nested_list)
+                    session.memory.set_var(list_key, nested_list)
+                    break
+
+            nested_obj: dict[str, Any] | None = None
+            for env_key, id_alias in (("order", "order_id"), ("booking", "booking_id"), ("delivery", "delivery_id"), ("ticket", "ticket_id")):
+                cand_obj = resp_body.get(env_key)
+                if isinstance(cand_obj, dict):
+                    nested_obj = cand_obj
+                    nid = extract_item_id(cand_obj)
+                    if nid is not None:
+                        session.memory.set_var(id_alias, nid)
+                        emitted_payload[id_alias] = nid
+                        emitted_payload.setdefault("id", nid)
+                    for id_key in ID_FIELD_HINTS:
+                        if cand_obj.get(id_key) is not None:
+                            session.memory.set_var(id_key, cand_obj[id_key])
+                            emitted_payload[id_key] = cand_obj[id_key]
+                    for geo_k in ("zone_id", "latitude", "longitude", "delivery_lat", "delivery_lng"):
+                        if cand_obj.get(geo_k) is not None:
+                            session.memory.set_var(geo_k, cand_obj[geo_k])
+                            emitted_payload[geo_k] = cand_obj[geo_k]
+                    break
+
+            for geo_k in ("zone_id", "latitude", "longitude"):
+                if resp_body.get(geo_k) is not None:
+                    session.memory.set_var(geo_k, resp_body[geo_k])
+                    emitted_payload.setdefault(geo_k, resp_body[geo_k])
+
+            primary_id = extract_item_id(resp_body) or (extract_item_id(nested_obj) if nested_obj else None)
             cur_sel = session.memory.get_var("selected_item")
             if (
                 ep.method == HTTPMethod.GET
@@ -929,7 +1038,8 @@ class WorkflowEngine:
         event_timeout: float = 5.0,
         respect_abandonment: bool = False,
         correlation_id: str | None = None,
-    ) -> WorkflowExecutionResult:
+        idle_on_initial_timeout: bool = False,
+    ) -> WorkflowExecutionResult | None:
         """Execute all declarative steps in `workflow` assigned to `session.role`."""
         result = WorkflowExecutionResult(
             workflow_id=workflow.id,
@@ -961,12 +1071,19 @@ class WorkflowEngine:
 
             consumed_event: WorldEvent | None = None
             if step.waits_for_event:
+                effective_wait_event = step.waits_for_event
+                if step.partition_by:
+                    pval = session.memory.get_var(step.partition_by)
+                    if pval is not None:
+                        effective_wait_event = f"{step.waits_for_event}::{pval}"
                 consumed_event = await self.world_bus.consume(
-                    step.waits_for_event,
+                    effective_wait_event,
                     consumer_id=session.actor_id,
                     timeout=event_timeout,
                 )
                 if consumed_event is None:
+                    if idle_on_initial_timeout and steps_executed == 0 and not result.step_results:
+                        return None
                     step_res = WorkflowStepResult(
                         step_id=step.step_id,
                         role=step.role,
@@ -1045,6 +1162,11 @@ class WorkflowEngine:
             for attempt in range(1, max_attempts + 1):
                 attempts = attempt
                 path_params, query_params, body = await self._build_request_inputs(ep, session, consumed_event)
+                if step.body_override:
+                    if isinstance(body, dict):
+                        body.update(step.body_override)
+                    else:
+                        body = dict(step.body_override)
                 headers = {"Content-Type": "application/json"} if body is not None else {}
                 if "/webhook" in ep.path.lower() and session.memory.has_var("dev_webhook_payload"):
                     wh_payload = session.memory.get_var("dev_webhook_payload")
@@ -1137,6 +1259,9 @@ class WorkflowEngine:
             emitted_event_id: str | None = None
             if step.emits_event:
                 merged_payload = dict(consumed_event.payload) if consumed_event else {}
+                for carry_k in ("order_id", "merchant_id", "booking_id", "event_id", "zone_id", "latitude", "longitude"):
+                    if carry_k not in merged_payload and session.memory.has_var(carry_k):
+                        merged_payload[carry_k] = session.memory.get_var(carry_k)
                 merged_payload.update(emitted_payload)
                 pub_corr = str(
                     merged_payload.get("order_id")
@@ -1144,8 +1269,13 @@ class WorkflowEngine:
                     or merged_payload.get("id")
                     or active_corr_id
                 )
+                effective_emit_event = step.emits_event
+                if step.partition_by:
+                    pval = merged_payload.get(step.partition_by) or session.memory.get_var(step.partition_by)
+                    if pval is not None:
+                        effective_emit_event = f"{step.emits_event}::{pval}"
                 published = await self.world_bus.publish(
-                    event_type=step.emits_event,
+                    event_type=effective_emit_event,
                     producer_id=session.actor_id,
                     producer_role=session.role,
                     correlation_id=pub_corr,

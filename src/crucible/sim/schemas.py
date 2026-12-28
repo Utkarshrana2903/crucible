@@ -62,6 +62,7 @@ class RoleDefinition(BaseModel):
     profile_endpoint_id: str | None = None
     delete_account_endpoint_id: str | None = None
     registration_payload_overrides: dict[str, Any] = Field(default_factory=dict)
+    seeded_accounts: list[dict[str, str]] = Field(default_factory=list)
     permissions: list[str] = Field(default_factory=list)
     endpoint_ids: list[str] = Field(default_factory=list)
     confidence: float = Field(default=0.8, ge=0.0, le=1.0)
@@ -162,6 +163,8 @@ class WorkflowStepSpec(BaseModel):
     on_failure: Literal["abort", "skip", "retry"] = "abort"
     max_retries: int = Field(default=1, ge=0, le=5)
     verification_hook: str | None = None
+    body_override: dict[str, Any] = Field(default_factory=dict)
+    partition_by: str | None = None
 
 
 class WorkflowDefinition(BaseModel):

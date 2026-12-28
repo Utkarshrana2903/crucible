@@ -1,0 +1,41 @@
+{
+  "application": "Logeon",
+  "architecture": "Single-role Ticketing & Signed Webhook Checkout",
+  "run_id": "sim_20261227_121606",
+  "population_total": 1000,
+  "authenticated": 1000,
+  "retired": 997,
+  "failed_actors": 3,
+  "total_requests": 8391,
+  "p50_ms": 754.81,
+  "p95_ms": 2845.53,
+  "workflows_started": 1000,
+  "workflows_completed": 997,
+  "workflows_failed": 3,
+  "total_recorded_actions": 1796,
+  "action_kind_summary": {
+    "seat_hold": 599,
+    "checkout": 399,
+    "payment_webhook": 398,
+    "queue_join": 200,
+    "hold_cancel": 200
+  },
+  "world_bus_status": "Not exercised (single-role simulation)",
+  "canonical_validation": "12/12 PASSED",
+  "pdfs": {
+    "grouped": {
+      "filename": "sim_20261227_121606_grouped_report.pdf",
+      "pages": 20,
+      "size_mb": 3.23,
+      "gate": "17/17 PASSED",
+      "integrity": "sha256_match=True, size_bytes=3257937 (manifest=3257937)"
+    },
+    "full": {
+      "filename": "sim_20261227_121606_audit_dossier.pdf",
+      "pages": 120,
+      "size_mb": 3.5,
+      "gate": "17/17 PASSED",
+      "integrity": "sha256_match=True, size_bytes=3257937 (manifest=3257937)"
+    }
+  }
+}

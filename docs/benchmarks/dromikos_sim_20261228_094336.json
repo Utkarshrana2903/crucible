@@ -1,0 +1,42 @@
+{
+  "application": "Dromikos",
+  "architecture": "3-Role Marketplace with Partitioned WorldBus (90/10)",
+  "run_id": "sim_20261228_094336",
+  "population_total": 1069,
+  "authenticated": 1069,
+  "retired": 1069,
+  "failed_actors": 0,
+  "total_requests": 14269,
+  "p50_ms": 674.91,
+  "p95_ms": 3273.92,
+  "workflows_started": 2800,
+  "workflows_completed": 2800,
+  "workflows_failed": 0,
+  "total_recorded_actions": 9300,
+  "action_kind_summary": {
+    "order_transition": 4600,
+    "order": 1000,
+    "payment_webhook": 1000,
+    "rider_status": 900,
+    "order_claim": 900,
+    "rider_location": 900
+  },
+  "world_bus_status": "Exercised (1800 published, 1800 processed, 0 dropped)",
+  "canonical_validation": "12/12 PASSED",
+  "pdfs": {
+    "grouped": {
+      "filename": "sim_20261228_094336_grouped_report.pdf",
+      "pages": 11,
+      "size_mb": 11.55,
+      "gate": "17/17 PASSED",
+      "integrity": "sha256_match=True, size_bytes=12005220 (manifest=12005220)"
+    },
+    "full": {
+      "filename": "sim_20261228_094336_audit_dossier.pdf",
+      "pages": 264,
+      "size_mb": 12.12,
+      "gate": "17/17 PASSED",
+      "integrity": "sha256_match=True, size_bytes=12005220 (manifest=12005220)"
+    }
+  }
+}

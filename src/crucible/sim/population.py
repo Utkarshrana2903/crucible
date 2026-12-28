@@ -261,6 +261,23 @@ def _extract_token_from_body(body: Any) -> str | None:
     return None
 
 
+def _extract_jwt_sub(token: str | None) -> str | None:
+    """Decode JWT payload `sub` claim without verification for local run identity reconciliation."""
+    if not token or not isinstance(token, str) or token.count(".") < 2:
+        return None
+    try:
+        import base64
+        import json as _json
+
+        payload_b64 = token.split(".")[1]
+        payload_b64 += "=" * (-len(payload_b64) % 4)
+        data = _json.loads(base64.urlsafe_b64decode(payload_b64.encode("ascii")).decode("utf-8"))
+        sub = data.get("sub") or data.get("user_id") or data.get("id")
+        return str(sub) if sub is not None else None
+    except Exception:
+        return None
+
+
 def _extract_user_id_from_body(body: Any) -> Any:
     if not isinstance(body, dict):
         return None
@@ -399,15 +416,29 @@ class PopulationFactory:
                 actor_seed = _deterministic_seed(self.seed, self.run_id, role_name, idx)
                 rng = random.Random(actor_seed)
 
-                first = rng.choice(FIRST_NAMES)
-                last = rng.choice(LAST_NAMES)
-                display_name = f"{first} {last}"
-                username = f"crucible_{self._run_slug}_{role_name}_{idx:04d}"
-                email = f"{username}@example.com"
-                pw_hex = hashlib.sha256(
-                    f"pw::{self.seed}::{self.run_id}::{actor_id}".encode("utf-8")
-                ).hexdigest()[:10]
-                password = f"Cr!{pw_hex}9a"
+                seeded_pool = role_def.seeded_accounts or []
+                is_seeded = len(seeded_pool) > 0
+                seeded_meta: dict[str, Any] = {}
+                if is_seeded:
+                    acct = seeded_pool[(idx - 1) % len(seeded_pool)]
+                    email = str(acct["email"]).strip()
+                    password = str(acct["password"])
+                    username = str(acct.get("username") or email.split("@")[0])
+                    display_name = str(acct.get("display_name") or f"{role_name.title()} {idx}")
+                    seeded_meta = {
+                        k: v for k, v in acct.items()
+                        if k not in {"email", "password", "username", "display_name"} and v is not None
+                    }
+                else:
+                    first = rng.choice(FIRST_NAMES)
+                    last = rng.choice(LAST_NAMES)
+                    display_name = f"{first} {last}"
+                    username = f"crucible_{self._run_slug}_{role_name}_{idx:04d}"
+                    email = f"{username}@example.com"
+                    pw_hex = hashlib.sha256(
+                        f"pw::{self.seed}::{self.run_id}::{actor_id}".encode("utf-8")
+                    ).hexdigest()[:10]
+                    password = f"Cr!{pw_hex}9a"
 
                 credentials_ref = f"vault://{self.run_id}/{actor_id}"
                 self.vault.store(
@@ -439,6 +470,7 @@ class PopulationFactory:
                         "username": username,
                         "display_name": display_name,
                         "resumed_existing_account": False,
+                        "seeded_account": is_seeded,
                     },
                     traits=traits,
                     preferences={},
@@ -446,6 +478,9 @@ class PopulationFactory:
                     status=ActorStatus.GENERATED,
                 )
                 memory = AgentMemory(agent_id=actor_id)
+                for mk, mv in seeded_meta.items():
+                    memory.set_var(mk, mv)
+                    record.session_state[mk] = mv
                 sessions.append(
                     ActorSession(
                         record=record,
@@ -459,6 +494,10 @@ class PopulationFactory:
 
     async def register_actor(self, session: ActorSession) -> bool:
         """Step 2 (Register): Provision actor via target app API with idempotent resume on 409."""
+        if session.record.session_state.get("seeded_account"):
+            session.record.status = ActorStatus.REGISTERED
+            session.record.session_state["registration_skipped"] = "seeded_account"
+            return True
         reg_ep_id = session.role_definition.register_endpoint_id
         if not reg_ep_id:
             session.record.status = ActorStatus.REGISTERED
@@ -488,7 +527,9 @@ class PopulationFactory:
 
         if event.status_code is not None and 200 <= event.status_code < 300:
             session.record.status = ActorStatus.REGISTERED
-            user_id = _extract_user_id_from_body(event.response_body)
+            user_id = _extract_user_id_from_body(event.response_body) or (
+            _extract_jwt_sub(str(token)) if token else None
+        )
             if user_id is not None:
                 session.record.session_state["user_id"] = user_id
                 session.memory.set_var("user_id", user_id)

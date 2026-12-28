@@ -183,6 +183,14 @@ def _infer_action_kind(method: str, endpoint_id: str) -> str:
         return "hold_cancel" if m == "DELETE" else "seat_hold"
     if "booking" in low or "seat" in low or "ticket" in low:
         return "booking_cancel" if m == "DELETE" else "booking"
+    if "/transition" in low:
+        return "order_transition"
+    if "/claim" in low:
+        return "order_claim"
+    if "/riders/location" in low:
+        return "rider_location"
+    if "/riders/status" in low:
+        return "rider_status"
     if "order" in low or "cart" in low:
         return "order_cancel" if m == "DELETE" else "order"
     if low.rstrip("/").endswith("/events"):
@@ -348,13 +356,18 @@ def build_canonical_report_model(run_dir: Path) -> dict[str, Any]:
         rb = ev.get("response_body")
         if not isinstance(rb, dict):
             continue
-        p_id = next((str(rb[pk]) for pk in _parent_keys if rb.get(pk) is not None and not isinstance(rb[pk], (dict, list, bool))), None)
-        if p_id is None:
-            continue
-        for ck in _child_keys:
-            cv = rb.get(ck)
-            if cv is not None and not isinstance(cv, (dict, list, bool)) and str(cv) != p_id:
-                child_to_parent[str(cv)] = p_id
+        sources = [rb]
+        for env_k in ("order", "booking", "delivery", "ticket"):
+            if isinstance(rb.get(env_k), dict):
+                sources.append(rb[env_k])
+        for src in sources:
+            p_id = next((str(src[pk]) for pk in _parent_keys if src.get(pk) is not None and not isinstance(src[pk], (dict, list, bool))), None)
+            if p_id is None:
+                continue
+            for ck in _child_keys:
+                cv = src.get(ck)
+                if cv is not None and not isinstance(cv, (dict, list, bool)) and str(cv) != p_id:
+                    child_to_parent[str(cv)] = p_id
 
     # Pass 2: Normalize every mutating action
     actions: list[dict[str, Any]] = []
@@ -384,7 +397,11 @@ def build_canonical_report_model(run_dir: Path) -> dict[str, Any]:
         resp_body = ev.get("response_body")
 
         sub_items: list[dict[str, Any]] = []
-        if isinstance(req_body, dict):
+        # Expand batch arrays only for multi-entity rating/review submissions (not single-order cart line items)
+        is_single_transaction = isinstance(req_body, dict) and any(
+            k in req_body for k in ("merchant_id", "store_id", "order_id", "booking_id", "idempotency_key")
+        )
+        if isinstance(req_body, dict) and not is_single_transaction:
             for bk in _BATCH_ARRAY_KEYS:
                 if isinstance(req_body.get(bk), list) and req_body[bk] and isinstance(req_body[bk][0], dict):
                     sub_items = [x for x in req_body[bk] if isinstance(x, dict)]
@@ -394,10 +411,13 @@ def build_canonical_report_model(run_dir: Path) -> dict[str, Any]:
         for sub_obj in items_to_record:
             ent_id = None
             if isinstance(resp_body, dict):
-                for pk in _parent_keys:
-                    pv = resp_body.get(pk)
-                    if pv is not None and not isinstance(pv, (dict, list, bool)):
-                        ent_id = str(pv)
+                for src in [resp_body] + [resp_body[k] for k in ("order", "booking", "delivery", "ticket") if isinstance(resp_body.get(k), dict)]:
+                    for pk in _parent_keys:
+                        pv = src.get(pk)
+                        if pv is not None and not isinstance(pv, (dict, list, bool)):
+                            ent_id = str(pv)
+                            break
+                    if ent_id is not None:
                         break
             if ent_id is None:
                 ent_id = _extract_entity_id_from_event(ev, body_override=sub_obj if sub_items else None)
@@ -409,6 +429,10 @@ def build_canonical_report_model(run_dir: Path) -> dict[str, Any]:
                     if isinstance(resp_body.get(lk), str) and resp_body[lk].strip() and "content" not in resp_body:
                         ent_label = resp_body[lk].strip()
                         break
+            if not ent_label and isinstance(resp_body, dict) and resp_body.get("vehicle_number"):
+                vnum = str(resp_body["vehicle_number"]).strip()
+                zone = str(resp_body.get("zone_id") or "").strip()
+                ent_label = f"Rider {vnum} ({zone})" if zone else f"Rider {vnum}"
             if not ent_label and ent_id is not None:
                 ent_label = f"Entity #{ent_id}"
 

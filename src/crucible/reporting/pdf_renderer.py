@@ -984,6 +984,8 @@ def generate_audit_pdf(
             )
         )
         agent_rows: list[list[Any]] = []
+        max_acts_per_row = 6
+        max_rendered_acts_per_agent = 60
         for ag in agents_to_render:
             id_block = (
                 f"<b>{_p_text(ag['actor_id'])}</b><br/>"
@@ -992,8 +994,27 @@ def generate_audit_pdf(
                 f"db_id={_p_text(ag.get('server_user_id', 'N/A'))}"
             )
             acts = ag.get("actions") or []
-            act_html = "<br/><br/>".join(_format_action_line(a) for a in acts) if acts else "<i>Read-only exploration.</i>"
-            agent_rows.append([Paragraph(id_block, cell_style), Paragraph(act_html, cell_style)])
+            if not acts:
+                agent_rows.append([Paragraph(id_block, cell_style), Paragraph("<i>Read-only exploration.</i>", cell_style)])
+                continue
+
+            total_acts = len(acts)
+            shown_acts = acts[:max_rendered_acts_per_agent]
+            for start_i in range(0, len(shown_acts), max_acts_per_row):
+                chunk = shown_acts[start_i : start_i + max_acts_per_row]
+                end_i = start_i + len(chunk)
+                row_id_html = (
+                    id_block
+                    if start_i == 0
+                    else f"<b>{_p_text(ag['actor_id'])}</b><br/><i>(cont. {start_i + 1}-{end_i} of {total_acts})</i>"
+                )
+                act_lines = [_format_action_line(a) for a in chunk]
+                if end_i == len(shown_acts) and total_acts > max_rendered_acts_per_agent:
+                    omitted = total_acts - max_rendered_acts_per_agent
+                    act_lines.append(
+                        f"<i>... +{omitted} additional actions recorded in embedded lossless ledger.</i>"
+                    )
+                agent_rows.append([Paragraph(row_id_html, cell_style), Paragraph("<br/><br/>".join(act_lines), cell_style)])
 
         _add_chunked_table(
             story,

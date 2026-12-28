@@ -524,41 +524,171 @@ class WaveSimulationScheduler:
             key=lambda r: 0 if _is_producer_only_role(wf, r) else 1,
         )
 
+        bus = self.workflow_engine.world_bus
+        emitters_by_event: dict[str, set[str]] = {}
+        first_wait_by_role: dict[str, str | None] = {}
+        first_part_by_role: dict[str, str | None] = {}
+        for rname in ordered_roles:
+            rsteps = [s for s in wf.steps if s.role == rname]
+            first_wait_by_role[rname] = rsteps[0].waits_for_event if rsteps else None
+            first_part_by_role[rname] = rsteps[0].partition_by if rsteps else None
+            for st in rsteps:
+                if st.emits_event:
+                    emitters_by_event.setdefault(st.emits_event, set()).add(rname)
+
+        role_done_events: dict[str, asyncio.Event] = {r: asyncio.Event() for r in ordered_roles}
+        role_remaining: dict[str, int] = {r: len(sessions_by_role.get(r, [])) for r in ordered_roles}
+        for r, rem in role_remaining.items():
+            if rem == 0:
+                role_done_events[r].set()
+
+        def _is_draining_consumer(rname: str) -> tuple[bool, str | None, set[str]]:
+            ev_name = first_wait_by_role.get(rname)
+            if not ev_name or ev_name in bus.broadcast_event_types:
+                return False, None, set()
+            upstream = {u for u in emitters_by_event.get(ev_name, set()) if u != rname and role_remaining.get(u, 0) > 0}
+            return bool(upstream), ev_name, upstream
+
         async def _role_actor_worker(
             role_name: str,
             session: ActorSession,
         ) -> list[WorkflowExecutionResult]:
             actor_results: list[WorkflowExecutionResult] = []
             sem = role_sems[role_name]
-            async with sem:
-                self._enter_actor()
-                try:
-                    for _round_idx in range(self.rounds):
-                        if deadline is not None and loop.time() >= deadline:
-                            break
-                        remaining_timeout = self.event_timeout
-                        if deadline is not None:
-                            remaining_timeout = max(0.05, min(self.event_timeout, deadline - loop.time()))
+            draining, wait_ev, upstream_roles = _is_draining_consumer(role_name)
+            try:
+                async with sem:
+                    self._enter_actor()
+                    try:
+                        if draining and wait_ev is not None:
+                            part_key = first_part_by_role.get(role_name)
+                            part_val = session.memory.get_var(part_key) if part_key else None
+                            eff_wait_ev = f"{wait_ev}::{part_val}" if part_val is not None else wait_ev
+                            while True:
+                                if deadline is not None and loop.time() >= deadline:
+                                    break
+                                all_upstream_done = all(role_done_events[u].is_set() for u in upstream_roles)
+                                if all_upstream_done and bus.queue_depth(eff_wait_ev) == 0:
+                                    break
+                                poll_t = min(0.35, self.event_timeout)
+                                if deadline is not None:
+                                    poll_t = max(0.05, min(poll_t, deadline - loop.time()))
+                                res = await self.workflow_engine.run_role_workflow(
+                                    wf,
+                                    session,
+                                    event_timeout=poll_t,
+                                    respect_abandonment=False,
+                                    idle_on_initial_timeout=True,
+                                )
+                                if res is None:
+                                    if all(role_done_events[u].is_set() for u in upstream_roles) and bus.queue_depth(eff_wait_ev) == 0:
+                                        break
+                                    continue
+                                actor_results.append(res)
+                            if not actor_results and session.record.status.value != "failed":
+                                session.mark_completed()
+                        else:
+                            for _round_idx in range(self.rounds):
+                                if deadline is not None and loop.time() >= deadline:
+                                    break
+                                remaining_timeout = self.event_timeout
+                                if deadline is not None:
+                                    remaining_timeout = max(0.05, min(self.event_timeout, deadline - loop.time()))
+                                res = await self.workflow_engine.run_role_workflow(
+                                    wf,
+                                    session,
+                                    event_timeout=remaining_timeout,
+                                    respect_abandonment=False,
+                                )
+                                if res is not None:
+                                    actor_results.append(res)
+                    finally:
+                        self._exit_actor()
+            finally:
+                role_remaining[role_name] = max(0, role_remaining[role_name] - 1)
+                if role_remaining[role_name] == 0:
+                    role_done_events[role_name].set()
+            return actor_results
+
+        async def _pooled_draining_worker(
+            role_name: str,
+            ring: asyncio.Queue[ActorSession],
+            wait_ev: str,
+            upstream_roles: set[str],
+        ) -> list[WorkflowExecutionResult]:
+            actor_results: list[WorkflowExecutionResult] = []
+            try:
+                while True:
+                    if deadline is not None and loop.time() >= deadline:
+                        break
+                    all_upstream_done = all(role_done_events[u].is_set() for u in upstream_roles)
+                    if all_upstream_done and bus.queue_depth(wait_ev) == 0:
+                        break
+                    session = ring.get_nowait()
+                    poll_t = min(0.35, self.event_timeout)
+                    if deadline is not None:
+                        poll_t = max(0.05, min(poll_t, deadline - loop.time()))
+                    res: WorkflowExecutionResult | None = None
+                    self._enter_actor()
+                    try:
                         res = await self.workflow_engine.run_role_workflow(
                             wf,
                             session,
-                            event_timeout=remaining_timeout,
+                            event_timeout=poll_t,
                             respect_abandonment=False,
+                            idle_on_initial_timeout=True,
                         )
-                        actor_results.append(res)
-                finally:
-                    self._exit_actor()
+                        if res is not None:
+                            actor_results.append(res)
+                    finally:
+                        self._exit_actor()
+                        ring.put_nowait(session)
+                    if (
+                        res is None
+                        and all(role_done_events[u].is_set() for u in upstream_roles)
+                        and bus.queue_depth(wait_ev) == 0
+                    ):
+                        break
+            finally:
+                role_remaining[role_name] = max(0, role_remaining[role_name] - 1)
+                if role_remaining[role_name] == 0:
+                    role_done_events[role_name].set()
             return actor_results
 
         tasks: list[asyncio.Task[list[WorkflowExecutionResult]]] = []
+        pooled_roles: list[str] = []
         for role_name in ordered_roles:
-            for session in sessions_by_role.get(role_name, []):
-                tasks.append(asyncio.create_task(_role_actor_worker(role_name, session)))
+            role_sessions = sessions_by_role.get(role_name, [])
+            draining, wait_ev, upstream_roles = _is_draining_consumer(role_name)
+            part_key = first_part_by_role.get(role_name)
+            slot_cap = slots_by_role.get(role_name, 1)
+
+            if draining and wait_ev is not None and not part_key and len(role_sessions) > slot_cap:
+                ring: asyncio.Queue[ActorSession] = asyncio.Queue()
+                for s in role_sessions:
+                    ring.put_nowait(s)
+                # Track pool slot workers instead of individual sessions for role completion signaling
+                role_remaining[role_name] = slot_cap
+                pooled_roles.append(role_name)
+                for _ in range(slot_cap):
+                    tasks.append(
+                        asyncio.create_task(
+                            _pooled_draining_worker(role_name, ring, wait_ev, upstream_roles)
+                        )
+                    )
+            else:
+                for session in role_sessions:
+                    tasks.append(asyncio.create_task(_role_actor_worker(role_name, session)))
 
         if not tasks:
             return []
 
         nested = await asyncio.gather(*tasks)
+        for role_name in pooled_roles:
+            for s in sessions_by_role.get(role_name, []):
+                if s.record.status.value not in {"completed", "failed"}:
+                    s.mark_completed()
+
         results: list[WorkflowExecutionResult] = []
         for batch in nested:
             results.extend(batch)
@@ -646,7 +776,7 @@ async def run_simulation_pipeline(
 
     trace_writer = AsyncTraceWriter(traces_path, redact_credentials=True)
     rate_limiter = AsyncTokenBucket(rps=rps, burst=1.0)
-    world_bus = WorldBus(run_id=effective_run_id)
+    world_bus = WorldBus(run_id=effective_run_id, max_queue_size=4096, publish_timeout_seconds=30.0)
     policy = BehavioralPolicyEngine()
     intelligence = SimIntelligenceSidecar(
         policy=policy,
@@ -730,10 +860,8 @@ async def run_simulation_pipeline(
     finished_at = datetime.now(UTC)
 
     sorted_lat = sorted(toolkit.latencies_ms)
-    action_total = sum(len(r.step_results) for r in workflow_results)
-    action_failed = sum(
-        1 for r in workflow_results for s in r.step_results if not s.succeeded
-    )
+    action_total = sum(1 for r in workflow_results for _s in r.step_results if not _s.skipped)
+    action_failed = sum(1 for r in workflow_results for s in r.step_results if not s.succeeded and not s.skipped)
     hook_failures = sum(len(r.hook_failures) for r in workflow_results)
 
     metrics = SimMetrics(

@@ -153,6 +153,10 @@ class WorldBus:
             self._broadcasts[event_type] = channel
         return channel
 
+    def queue_depth(self, event_type: str) -> int:
+        q = self._work_queues.get(event_type)
+        return q.qsize() if q is not None else 0
+
     async def publish(
         self,
         *,

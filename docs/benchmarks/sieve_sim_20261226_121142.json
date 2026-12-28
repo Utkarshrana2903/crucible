@@ -1,0 +1,43 @@
+{
+  "application": "Sieve",
+  "architecture": "Single-role Content & Rating Platform",
+  "run_id": "sim_20261226_121142",
+  "population_total": 1000,
+  "authenticated": 1000,
+  "retired": 1000,
+  "failed_actors": 0,
+  "total_requests": 8000,
+  "p50_ms": 39.23,
+  "p95_ms": 2089.96,
+  "workflows_started": 1000,
+  "workflows_completed": 1000,
+  "workflows_failed": 0,
+  "total_recorded_actions": 1998,
+  "action_kind_summary": {
+    "rate": 500,
+    "watchlist_add": 333,
+    "event_log": 333,
+    "review": 333,
+    "onboarding_rate": 167,
+    "rating_delete": 166,
+    "watchlist_remove": 166
+  },
+  "world_bus_status": "Not exercised (single-role simulation)",
+  "canonical_validation": "12/12 PASSED",
+  "pdfs": {
+    "grouped": {
+      "filename": "sim_20261226_121142_grouped_report.pdf",
+      "pages": 21,
+      "size_mb": 3.19,
+      "gate": "17/17 PASSED",
+      "integrity": "sha256_match=True, size_bytes=3202122 (manifest=3202122)"
+    },
+    "full": {
+      "filename": "sim_20261226_121142_audit_dossier.pdf",
+      "pages": 115,
+      "size_mb": 3.49,
+      "gate": "17/17 PASSED",
+      "integrity": "sha256_match=True, size_bytes=3202122 (manifest=3202122)"
+    }
+  }
+}
