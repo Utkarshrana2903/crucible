@@ -516,7 +516,8 @@ async def run_workflow_dry_run(
         if idx == 0:
             role_counts[rname] = max(1, min(primary_count, 10))
         elif isinstance(seeded, list) and seeded:
-            role_counts[rname] = min(len(seeded), 5)
+            # Keep all partitioned owner accounts (e.g. 9 kitchens) while capping large worker fleets to 3
+            role_counts[rname] = len(seeded) if len(seeded) <= 15 else 3
         else:
             role_counts[rname] = 2
 
@@ -539,7 +540,7 @@ async def run_workflow_dry_run(
         concurrency=min(10, sum(role_counts.values())),
         rps=30.0,
         rounds=1,
-        seed=9001,
+        seed=int(time.time() * 1000) % 1_000_000,
         llm_ratio=0.0,
         llm_budget=0,
         workflow_id=(workflow_id or None),
