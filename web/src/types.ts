@@ -1,0 +1,237 @@
+export interface WorkflowSummary {
+  id: string;
+  name: string;
+  roles: string[];
+  step_count: number;
+  approved: boolean;
+  uses_world_bus: boolean;
+}
+
+export interface WorkspaceInfo {
+  id: string;
+  name: string;
+  repo_path: string;
+  target_url: string;
+  exists: boolean;
+  has_api_graph: boolean;
+  has_roles: boolean;
+  has_workflows: boolean;
+  endpoint_count: number;
+  roles: string[];
+  role_defaults: Record<string, number>;
+  workflows: WorkflowSummary[];
+  run_count: number;
+  last_run_id: string | null;
+  last_run_at: string | null;
+}
+
+export interface ProbeResult {
+  target_url: string;
+  is_localhost: boolean;
+  reachable: boolean;
+  status_code: number | null;
+  latency_ms: number | null;
+  health_ok: boolean;
+  health_path: string | null;
+  openapi_ok: boolean;
+  openapi_endpoint_count: number;
+  ollama_ok: boolean;
+  ollama_models: string[];
+  error: string | null;
+}
+
+export interface FindingItem {
+  id: string;
+  severity: string;
+  category: string;
+  endpoint: string;
+  agent: string;
+  title: string;
+}
+
+export interface RichFinding extends FindingItem {
+  trace_steps: string | null;
+  description: string;
+  evidence: Record<string, unknown> | string | null;
+  reproducers: string[];
+}
+
+export interface ReproducerFile {
+  name: string;
+  kind: "pytest" | "curl" | "other";
+  size_bytes: number;
+  content: string;
+}
+
+export interface VerificationReport {
+  run_id: string;
+  workspace_name: string;
+  target_url: string;
+  has_report: boolean;
+  stage4_status: string | null;
+  invariants_summary: Record<string, number>;
+  findings: RichFinding[];
+  reproducers: ReproducerFile[];
+  raw_markdown: string;
+}
+
+export interface ReproducerExecResult {
+  run_id: string;
+  filename: string;
+  target_url: string;
+  exit_code: number;
+  passed: boolean;
+  elapsed_ms: number;
+  stdout: string;
+  stderr: string;
+}
+
+export interface GateCheck {
+  check: string;
+  passed: boolean;
+  detail?: string;
+}
+
+export interface PdfValidationEntry {
+  filename: string;
+  layout: string;
+  size_bytes: number;
+  page_count: number | null;
+  passed: boolean;
+  passed_count: number;
+  total_checks: number;
+  sha256: string | null;
+  bookmark_count?: number | null;
+  checks: GateCheck[];
+  manifest: Record<string, unknown>;
+}
+
+export interface ReportFileInfo {
+  name: string;
+  kind: string;
+  layout: string | null;
+  size_bytes: number;
+}
+
+export interface ReportValidationBundle {
+  run_id: string;
+  workspace_name: string;
+  canonical: {
+    passed: boolean;
+    passed_count: number;
+    total_checks: number;
+    checks: GateCheck[];
+    error: string | null;
+  };
+  pdfs: PdfValidationEntry[];
+  files: ReportFileInfo[];
+}
+
+export interface UploadedPdfVerification {
+  filename: string;
+  size_bytes: number;
+  passed: boolean;
+  passed_count: number;
+  total_checks: number;
+  page_count: number | null;
+  sha256: string | null;
+  manifest: Record<string, unknown>;
+  checks: GateCheck[];
+}
+
+export interface LedgerQueryResponse {
+  run_id: string;
+  pdf_filename: string;
+  result: Record<string, unknown>;
+}
+
+export interface RunArtifactInfo {
+  name: string;
+  kind: string;
+  size_bytes: number;
+}
+
+export interface EndpointStat {
+  endpoint: string;
+  hits: number;
+  errors: number;
+  p50_ms: number;
+  p95_ms: number;
+  max_ms: number;
+}
+
+export interface SeriesPoint {
+  t: number;
+  rps: number;
+  p50_ms: number;
+  p95_ms: number;
+  reqs: number;
+  wb_depth: number;
+}
+
+export interface TraceRow {
+  ts: string | null;
+  agent_id: string | null;
+  method: string | null;
+  endpoint_id: string | null;
+  status_code: number | null;
+  latency_ms: number | null;
+}
+
+export interface RunSummary {
+  run_id: string;
+  workspace_id: string;
+  workspace_name: string;
+  repo_path: string;
+  target_url: string | null;
+  status: string;
+  started_at: string | null;
+  finished_at: string | null;
+  elapsed_seconds: number;
+  population_total: number;
+  authenticated: number;
+  retired: number;
+  failed_actors: number;
+  total_requests: number;
+  achieved_rps: number;
+  p50_ms: number;
+  p95_ms: number;
+  workflows_started: number;
+  workflows_completed: number;
+  workflows_failed: number;
+  action_failure_rate: number;
+  world_bus_published: number;
+  world_bus_processed: number;
+  world_bus_dropped: number;
+  status_2xx: number;
+  status_3xx: number;
+  status_4xx: number;
+  status_5xx: number;
+  network_errors: number;
+  stage4_status: string | null;
+  findings_critical: number;
+  findings_high: number;
+  findings_medium: number;
+  has_grouped_pdf: boolean;
+  has_full_pdf: boolean;
+  has_reproducers: boolean;
+  has_report_md: boolean;
+  error: string | null;
+  source: string;
+}
+
+export interface RunDetail extends RunSummary {
+  roles: Record<string, number>;
+  concurrency: number | null;
+  rps_cap: number | null;
+  seed: number | null;
+  llm_ratio: number | null;
+  process_rss_mb: number | null;
+  findings: FindingItem[];
+  artifacts: RunArtifactInfo[];
+  endpoints: EndpointStat[];
+  world_bus_queues: Record<string, number>;
+  series: SeriesPoint[];
+  recent_traces: TraceRow[];
+  notes: string[];
+}
