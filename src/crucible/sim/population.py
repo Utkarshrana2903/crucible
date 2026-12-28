@@ -241,8 +241,13 @@ def _deterministic_seed(*parts: Any) -> int:
 
 
 def _slugify_run_id(run_id: str) -> str:
-    cleaned = re.sub(r"[^a-zA-Z0-9]+", "", run_id.lower())
-    return cleaned[:16] or "sim"
+    cleaned = re.sub(r"[^a-z0-9]+", "_", run_id.lower()).strip("_") or "run"
+    if len(cleaned) <= 16:
+        return cleaned
+    digest = hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:8]
+    prefix = cleaned[:7].rstrip("_") or "run"
+    return f"{prefix}_{digest}"
+
 
 
 def _extract_token_from_body(body: Any) -> str | None:
@@ -527,16 +532,16 @@ class PopulationFactory:
 
         if event.status_code is not None and 200 <= event.status_code < 300:
             session.record.status = ActorStatus.REGISTERED
-            user_id = _extract_user_id_from_body(event.response_body) or (
-            _extract_jwt_sub(str(token)) if token else None
-        )
-            if user_id is not None:
-                session.record.session_state["user_id"] = user_id
-                session.memory.set_var("user_id", user_id)
             token = _extract_token_from_body(event.response_body)
             if token:
                 session.memory.set_var("auth_token", token)
                 self.vault.set_token(session.credentials_ref, token)
+            user_id = _extract_user_id_from_body(event.response_body) or (
+                _extract_jwt_sub(str(token)) if token else None
+            )
+            if user_id is not None:
+                session.record.session_state["user_id"] = user_id
+                session.memory.set_var("user_id", user_id)
             return True
 
         if _looks_like_existing_account(event.status_code, event.response_body):
