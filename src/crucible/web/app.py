@@ -11,8 +11,14 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from crucible.web.benchmark_ledger import (
+    export_benchmark_ledger_sync,
+    get_benchmark_ledger_sync,
+    sync_all_workspaces_ledger_sync,
+)
 from crucible.web.findings_api import (
     build_test_findings_sync,
+    get_findings_progress,
     compare_runs_sync,
     export_findings_csv_sync,
     export_findings_pdf_path_sync,
@@ -50,6 +56,7 @@ from crucible.web.studio_api import (
     save_workflows_payload,
     test_role_auth,
 )
+from crucible.web.target_runner import runtime_manager
 from crucible.web.telemetry import install_world_bus_tap
 from crucible.web.workspaces import (
     get_workspace,
@@ -58,6 +65,7 @@ from crucible.web.workspaces import (
     probe_target,
     remove_workspace,
     search_run_traces,
+    update_workspace_target_url,
 )
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -101,6 +109,17 @@ class TestAuthRequest(BaseModel):
     allow_non_localhost: bool = False
 
 
+class RuntimeStartRequest(BaseModel):
+    driver: str | None = None  # compose | dockerfile | native
+    custom_command: str | None = None
+    compose_files: list[str] | None = None
+    apply_fix: str | None = None
+
+
+class RuntimeStopRequest(BaseModel):
+    reset_volumes: bool = False
+
+
 class DryRunRequest(BaseModel):
     target_url: str | None = None
     workflow_id: str | None = None
@@ -114,7 +133,10 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         install_world_bus_tap()
-        yield
+        try:
+            yield
+        finally:
+            runtime_manager.shutdown_all()
 
     app = FastAPI(
         title="Crucible Control Plane",
@@ -183,6 +205,73 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail=f"Workspace not found: {workspace_id}")
         target = (req.target_url if req and req.target_url else ws.target_url)
         return await probe_target(target)
+
+
+    # --- Universal Target Runtime (Compose / Dockerfile / Native) ---
+    @app.get("/api/workspaces/{workspace_id}/runtime")
+    async def api_get_runtime(
+        workspace_id: str,
+        include_logs: bool = Query(default=True),
+    ) -> dict[str, Any]:
+        ws = get_workspace(workspace_id)
+        if ws is None:
+            raise HTTPException(status_code=404, detail=f"Workspace not found: {workspace_id}")
+        return await run_in_thread(
+            runtime_manager.get_status,
+            workspace_id,
+            Path(ws.repo_path),
+            include_logs=include_logs,
+        )
+
+    @app.post("/api/workspaces/{workspace_id}/runtime/start")
+    async def api_start_runtime(
+        workspace_id: str,
+        req: RuntimeStartRequest | None = None,
+    ) -> dict[str, Any]:
+        ws = get_workspace(workspace_id)
+        if ws is None:
+            raise HTTPException(status_code=404, detail=f"Workspace not found: {workspace_id}")
+        cfg = req or RuntimeStartRequest()
+        try:
+            return await run_in_thread(
+                runtime_manager.start,
+                workspace_id,
+                Path(ws.repo_path),
+                driver=cfg.driver,
+                custom_command=cfg.custom_command,
+                compose_files=cfg.compose_files,
+                apply_fix=cfg.apply_fix,
+                on_url_ready=lambda url: update_workspace_target_url(workspace_id, url),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/workspaces/{workspace_id}/runtime/stop")
+    async def api_stop_runtime(
+        workspace_id: str,
+        req: RuntimeStopRequest | None = None,
+    ) -> dict[str, Any]:
+        ws = get_workspace(workspace_id)
+        if ws is None:
+            raise HTTPException(status_code=404, detail=f"Workspace not found: {workspace_id}")
+        cfg = req or RuntimeStopRequest()
+        return await run_in_thread(
+            runtime_manager.stop,
+            workspace_id,
+            Path(ws.repo_path),
+            reset_volumes=cfg.reset_volumes,
+        )
+
+    @app.get("/api/workspaces/{workspace_id}/runtime/logs")
+    async def api_get_runtime_logs(
+        workspace_id: str,
+        tail: int = Query(default=250, ge=10, le=800),
+    ) -> dict[str, Any]:
+        ws = get_workspace(workspace_id)
+        if ws is None:
+            raise HTTPException(status_code=404, detail=f"Workspace not found: {workspace_id}")
+        lines = await run_in_thread(runtime_manager.get_logs, workspace_id, Path(ws.repo_path), tail)
+        return {"workspace_id": workspace_id, "lines": lines}
 
     # --- Slice 3: Discovery, Auth Studio & Workflow Builder ---
     @app.get("/api/workspaces/{workspace_id}/graph")
@@ -355,7 +444,33 @@ def create_app() -> FastAPI:
         return search_run_traces(run_id, q=q, status=status, limit=limit)
 
 
+
+    # --- Central Benchmark Ledger (Cross-Workspace Rollup & Exports) ---
+    @app.get("/api/benchmark-ledger")
+    async def api_get_benchmark_ledger() -> dict[str, Any]:
+        return await run_in_thread(get_benchmark_ledger_sync)
+
+    @app.post("/api/benchmark-ledger/sync")
+    async def api_sync_benchmark_ledger() -> dict[str, Any]:
+        return await run_in_thread(sync_all_workspaces_ledger_sync)
+
+    @app.get("/api/benchmark-ledger/export")
+    async def api_export_benchmark_ledger(format: str = Query(default="csv")):
+        try:
+            fname, media, body = await run_in_thread(export_benchmark_ledger_sync, format)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return Response(
+            content=body,
+            media_type=media,
+            headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+        )
+
     # --- Test Findings Deep Analytics & Exports (JSON / CSV / PDF) ---
+    @app.get("/api/runs/{run_id}/findings/progress")
+    async def api_get_test_findings_progress(run_id: str) -> dict[str, Any]:
+        return get_findings_progress(run_id)
+
     @app.get("/api/runs/{run_id}/findings")
     async def api_get_test_findings(run_id: str) -> dict[str, Any]:
         data = await run_in_thread(build_test_findings_sync, run_id)
