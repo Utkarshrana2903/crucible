@@ -1,0 +1,144 @@
+﻿protocol_version: "1.0"
+status: "frozen"
+frozen_at: "2026-12-29"
+
+architecture:
+  layers:
+    - raw_evidence
+    - derived_analysis
+    - presentation
+  rule: "All derived metrics and scorecards MUST be recomputable from hashed raw_evidence artifacts without re-running simulations."
+
+scale_matrix:
+  universal_stages:
+    - { id: discovery, actors: 0, rounds: 0, seeds: [42], llm_ratio: 0.0 }
+    - { id: auth_rehearsal, actors: 5, rounds: 1, seeds: [42], llm_ratio: 0.0 }
+    - { id: smoke, actors: 50, rounds: 1, seeds: [42], llm_ratio: 0.0 }
+    - { id: functional, actors: 250, rounds: 2, seeds: [42], llm_ratio: 0.0 }
+    - { id: ramp_up, actors: 1000, rounds: 2, seeds: [42], llm_ratio: 0.0 }
+    - { id: baseline_7000x2, actors: 7000, rounds: 2, seeds: [42, 43, 44], llm_ratio: 0.0 }
+  flagship_stress_stage:
+    - { id: flagship_10000x3, actors: 10000, rounds: 3, seeds: [42], llm_ratio: 0.0 }
+  tier3_optional_track:
+    - { id: tier3_diversity, actors: 50, rounds: 2, seeds: [42], llm_ratio: 0.25 }
+
+comparison_groups:
+  group_a_common_api:
+    description: "Comparable API contracts (RealWorld implementations)"
+    direct_latency_comparison: true
+  group_b_complexity:
+    description: "Diverse architectures (CRUD, security targets, microservices, chat)"
+    direct_latency_comparison: false
+  group_c_protocol:
+    description: "Non-REST protocols (GraphQL)"
+    direct_latency_comparison: false
+    rest_endpoint_recall: "N/A"
+
+fields:
+  1_repository_identity:
+    priority: critical
+    authoritative_source: target_manifest.json
+    required: [repo_name, repo_url, target_commit_sha_40, crucible_commit_sha_40, dirty_working_tree, lockfile_sha256, host_machine, topology]
+  2_framework_language_detection:
+    priority: critical
+    authoritative_source: [target_manifest.json, api_graph.json]
+    grading:
+      PASS: "both language and framework match ground truth"
+      PARTIAL: "language matches; framework generic or missed"
+      FAIL: "language wrong or undetected"
+  3_endpoint_discovery_accuracy:
+    priority: critical
+    authoritative_source: [api_graph.json, ground_truth/endpoints.csv]
+    metrics: [precision, recall, f1, producer_consumer_edge_precision, producer_consumer_edge_recall]
+  4_request_schema_extraction:
+    priority: critical
+    authoritative_source: [api_graph.json, ground_truth/openapi.json]
+    metrics: [field_recall, required_flag_accuracy]
+  5_authentication_and_authorization:
+    priority: critical
+    authoritative_source: [sim_manifest.json, traces.jsonl]
+    formulas:
+      registration_rate: "registered / intended_actors * 100"
+      authentication_rate: "authenticated / registered * 100"
+      end_to_end_auth_rate: "authenticated / intended_actors * 100"
+    separate_401_vs_403: true
+    track_midrun_reauth_count: true
+  6_actor_provisioning:
+    priority: critical
+    authoritative_source: sim_manifest.json
+    metrics: [intended_actors, provisioned_actors, provisioning_rate, provisioning_phase_duration_s]
+  7_workflow_completion_and_abandonment:
+    priority: critical
+    authoritative_source: sim_manifest.json
+    formulas:
+      workflow_completion: "completed_workflows / started_workflows * 100"
+      workflow_abandonment: "abandoned_workflows / started_workflows * 100"
+      actor_round_completion: "completed_actor_rounds / planned_actor_rounds * 100"
+  8_shared_entity_exposure_and_contention:
+    priority: critical
+    authoritative_source: [traces.jsonl, audit_ledger.json]
+    metrics:
+      - distinct_entities
+      - shared_entity_exposure_ratio   # entities touched by 2+ actors / distinct_entities
+      - concurrent_write_pairs         # overlapping [start_ts, start_ts+latency_ms] mutating requests on same entity
+      - conflicting_writes
+      - duplicate_operations
+      - world_bus_handoff_success      # N/A for single-role repos
+  9_http_performance_and_throughput:
+    priority: critical
+    authoritative_source: traces.jsonl
+    exclude_warmup_from_steady_state: true
+    metrics: [steady_state_rps, peak_rps, p50_ms, p95_ms, p99_ms, per_endpoint_latency, rate_4xx, rate_5xx, timeout_rate, peak_concurrency]
+  10_domain_invariants_and_reproduction:
+    priority: critical
+    authoritative_source: verification.json
+    formula:
+      reproduction_success: "successfully_reproduced / reproduction_attempts * 100"
+    metrics: [generated_findings, deduplicated_findings, confirmed_bugs, rejected_false_positives, reproduction_attempts, successfully_reproduced, inconclusive_reproductions]
+  11_memory_and_cpu_consumption:
+    priority: high
+    authoritative_source: resource_metrics.csv
+    sample_interval_seconds: 2
+    split: [crucible_cpu_pct, crucible_ram_mb, app_cpu_pct, app_ram_mb, db_cpu_pct, db_ram_mb, event_loop_lag_ms]
+  12_cleanup_and_orphan_detection:
+    priority: critical
+    authoritative_source: cleanup_report.json
+    split:
+      api_actor_retirement: "N/A if target has no account-delete endpoint"
+      db_reset_gate: "mandatory hard gate between runs/seeds"
+    metrics: [actor_lifecycle_completion_rate, orphaned_records_remaining]
+  13_benchmark_configuration:
+    priority: critical
+    authoritative_source: run_manifest.json
+    required: [actors, rounds, concurrency, rps_cap, seed, llm_ratio, workflows_yaml_sha256, db_baseline, duration_limit, protocol_version, raw_artifact_sha256s]
+  14_target_health_and_db_resources:
+    priority: high
+    authoritative_source: [resource_metrics.csv, run_manifest.json]
+    metrics: [pre_run_health, post_run_health, container_restarts, db_size_before_mb, db_size_after_mb, db_connections_peak]
+  15_endpoint_and_workflow_coverage:
+    priority: high
+    authoritative_source: [api_graph.json, workflows.yaml, traces.jsonl]
+    metrics: [discovered_endpoints, workflow_endpoints, executed_endpoints, unused_endpoints, workflow_step_coverage, persona_endpoint_divergence]
+
+scoring_weights:
+  discovery_and_schema_accuracy: 0.20
+  authentication_and_provisioning: 0.10
+  workflow_and_behavioral_correctness: 0.15
+  shared_entity_and_concurrency_coverage: 0.15
+  performance_and_scalability: 0.15
+  domain_verification_and_reproducibility: 0.15
+  audit_and_cleanup_reliability: 0.10
+
+hard_gates:
+  - db_reset_verified_between_runs
+  - run_manifest_hashes_intact
+  - auth_checks_not_bypassed
+  - critical_findings_triaged
+  - pdf_quality_gates_passed
+
+status_labels:
+  - PASS
+  - FAIL
+  - N/A
+  - INCONCLUSIVE
+  - UNSUPPORTED
