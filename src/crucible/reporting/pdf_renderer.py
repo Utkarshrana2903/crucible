@@ -10,6 +10,29 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 from pypdf import PdfReader, PdfWriter
+
+# Raise pypdf default 75 MB stream ceiling to 512 MB for 7k-10k actor lossless audit dossiers
+_CRUCIBLE_PDF_STREAM_LIMIT = 512 * 1024 * 1024
+try:
+    from pypdf import Configuration as _PyPDFConfig
+except ImportError:
+    try:
+        from pypdf._configuration import Configuration as _PyPDFConfig  # type: ignore
+    except ImportError:
+        _PyPDFConfig = None  # type: ignore
+
+if _PyPDFConfig is not None:
+    for _attr in (
+        "array_based_stream_maximum_output_length",
+        "flate_maximum_row_length",
+        "maximum_declared_stream_length",
+        "stream_decoding_work_maximum_length",
+        "stream_parsing_work_maximum_count",
+        "zlib_maximum_output_length",
+        "zlib_maximum_recovery_input_length",
+    ):
+        if hasattr(_PyPDFConfig, _attr):
+            setattr(_PyPDFConfig, _attr, _CRUCIBLE_PDF_STREAM_LIMIT)
 from reportlab.graphics.shapes import Drawing, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
