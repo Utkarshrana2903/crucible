@@ -280,7 +280,31 @@ def synthesize_default_workflows(
             )
             idx += 1
 
-        # 2. Optional detail view on selected item
+        # 2a. Top-level POST creates before detail reads so empty DBs seed a live item
+        create_writes = [
+            act
+            for act in selected_writes
+            if (
+                ep_by_id.get(act.endpoint_id) is not None
+                and ep_by_id[act.endpoint_id].method == HTTPMethod.POST
+                and "{" not in act.path
+            )
+        ]
+        item_writes = [act for act in selected_writes if act not in create_writes]
+
+        for act in create_writes:
+            steps.append(
+                WorkflowStepSpec(
+                    step_id=f"s{idx}_{act.action_id}",
+                    role=role_name,
+                    action=act.action_id,
+                    expected_statuses=[200, 201, 204],
+                    on_failure="skip",
+                )
+            )
+            idx += 1
+
+        # 2b. Optional detail view on selected/created item
         if detail_reads:
             act = detail_reads[0]
             steps.append(
@@ -294,8 +318,8 @@ def synthesize_default_workflows(
             )
             idx += 1
 
-        # 3. Core write actions across distinct domain buckets (e.g. rate + review + watchlist)
-        for act in selected_writes:
+        # 3. Remaining item-scoped write actions across distinct domain buckets
+        for act in item_writes:
             steps.append(
                 WorkflowStepSpec(
                     step_id=f"s{idx}_{act.action_id}",
@@ -426,6 +450,7 @@ class WorkflowEngine:
         policy: BehavioralPolicyEngine,
         world_bus: WorldBus,
         intelligence: Any | None = None,
+        reauth_callback: Any | None = None,
     ) -> None:
         self.graph = graph
         self.role_catalog = role_catalog
@@ -433,6 +458,7 @@ class WorkflowEngine:
         self.policy = policy
         self.world_bus = world_bus
         self.intelligence = intelligence
+        self.reauth_callback = reauth_callback
         self._catalog_totals: dict[tuple[str, str], int] = {}
         self._taxonomy_counts: dict[str, tuple[str, int]] = {}
 
@@ -553,6 +579,10 @@ class WorkflowEngine:
         for field_name, prop_schema in ordered_items:
             low = field_name.lower()
             p_schema = prop_schema if isinstance(prop_schema, dict) else {}
+
+            if p_schema.get("type") == "object" and isinstance(p_schema.get("properties"), dict):
+                body[field_name] = await self._bind_schema_object(p_schema, session, consumed_event)
+                continue
 
             # Unique per-call idempotency keys (e.g. holds, payments, orders)
             if low in {"idempotency_key", "idempotencykey", "client_request_id"}:
@@ -721,6 +751,24 @@ class WorkflowEngine:
                 body[field_name] = self.policy._get_rng(session.record).choice(enum_choices)
                 continue
 
+        # Per-actor entropy for generic sample placeholders (prevents unique-constraint races)
+        for _k, _v in list(body.items()):
+            _ps = props.get(_k) if isinstance(props.get(_k), dict) else {}
+            if _ps.get('enum'):
+                continue
+            _ml = _ps.get('maxLength')
+            if isinstance(_v, str) and (_v == 'sample' or _v.startswith('sample_')):
+                _u = f'{_v}_{session.actor_id}_{uuid4().hex[:6]}'
+                if isinstance(_ml, int) and _ml > 0 and len(_u) > _ml:
+                    _u = _u[:_ml]
+                body[_k] = _u
+            elif isinstance(_v, list) and _v and all(isinstance(_x, str) for _x in _v):
+                _is = _ps.get('items') if isinstance(_ps.get('items'), dict) else {}
+                if not _is.get('enum'):
+                    body[_k] = [
+                        f'{_x}_{session.actor_id}_{uuid4().hex[:6]}' if (_x == 'sample' or _x.startswith('sample_')) else _x
+                        for _x in _v
+                    ]
         return body
 
 
@@ -940,11 +988,25 @@ class WorkflowEngine:
                     break
 
             nested_obj: dict[str, Any] | None = None
-            for env_key, id_alias in (("order", "order_id"), ("booking", "booking_id"), ("delivery", "delivery_id"), ("ticket", "ticket_id")):
+            for env_key, id_alias in (
+                ("order", "order_id"),
+                ("booking", "booking_id"),
+                ("delivery", "delivery_id"),
+                ("ticket", "ticket_id"),
+                ("article", "article_id"),
+                ("post", "post_id"),
+                ("comment", "comment_id"),
+                ("user", "user_id"),
+            ):
                 cand_obj = resp_body.get(env_key)
                 if isinstance(cand_obj, dict):
                     nested_obj = cand_obj
-                    nid = extract_item_id(cand_obj)
+                    slug_val = cand_obj.get("slug")
+                    if isinstance(slug_val, str) and slug_val.strip():
+                        session.memory.set_var("slug", slug_val.strip())
+                        session.memory.set_var("selected_item_id", slug_val.strip())
+                        emitted_payload["slug"] = slug_val.strip()
+                    nid = extract_item_id(cand_obj) or (slug_val.strip() if isinstance(slug_val, str) and slug_val.strip() else None)
                     if nid is not None:
                         session.memory.set_var(id_alias, nid)
                         emitted_payload[id_alias] = nid
@@ -1200,6 +1262,64 @@ class WorkflowEngine:
                         f"action={step.action} attempt={attempt}/{max_attempts}"
                     ),
                 )
+                if (
+                    http_event.status_code == 401
+                    and self.reauth_callback is not None
+                    and await self.reauth_callback(session)
+                ):
+                    http_event = await self.toolkit.execute_request(
+                        method=ep.method,
+                        path=ep.path,
+                        memory=session.memory,
+                        endpoint_id=ep.id,
+                        auth_scheme=ep.auth.scheme,
+                        headers=headers,
+                        path_params=path_params,
+                        query_params=query_params,
+                        body=body,
+                        agent_thought=(
+                            f"[sim:{workflow.id}:{step.step_id}] reauth-retry role={session.role} "
+                            f"action={step.action} attempt={attempt}/{max_attempts}"
+                        ),
+                    )
+                _ct = next(
+                    (str(v).lower() for k, v in (headers or {}).items() if k.lower() == "content-type"),
+                    "application/json",
+                )
+                _low_path = str(ep.path).lower()
+                _method_str = str(getattr(ep.method, "value", ep.method)).upper()
+                _wrapper = (
+                    "comment"
+                    if "/comments" in _low_path
+                    else (
+                        "article"
+                        if "/articles" in _low_path
+                        else ("user" if "/user" in _low_path else None)
+                    )
+                )
+                if (
+                    _wrapper
+                    and _method_str in {"POST", "PUT", "PATCH"}
+                    and "application/json" in _ct
+                    and isinstance(body, dict)
+                    and _wrapper not in body
+                    and http_event.status_code in {400, 422, 500}
+                ):
+                    http_event = await self.toolkit.execute_request(
+                        method=ep.method,
+                        path=ep.path,
+                        memory=session.memory,
+                        endpoint_id=ep.id,
+                        auth_scheme=ep.auth.scheme,
+                        headers=headers,
+                        path_params=path_params,
+                        query_params=query_params,
+                        body={_wrapper: body},
+                        agent_thought=(
+                            f"[sim:{workflow.id}:{step.step_id}] envelope-retry({_wrapper}) "
+                            f"role={session.role} action={step.action}"
+                        ),
+                    )
                 steps_executed += 1
                 if http_event.status_code is not None and http_event.status_code in step.expected_statuses:
                     step_ok = True
