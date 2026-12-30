@@ -20,6 +20,8 @@ from crucible.verifier.pipeline import run_verify_pipeline
 from crucible.verifier.schemas import CheckSeverity
 from crucible.verifier.universal_checks import UniversalCheckConfig
 
+from crucible.benchmark import benchmark_app
+
 app = typer.Typer(
     name="crucible",
     help="Repo-agnostic Hybrid Traffic, Chaos & Multi-Role Simulation Engine.",
@@ -662,6 +664,8 @@ def query_pdf(
             )
 
 
+
+app.add_typer(benchmark_app, name="benchmark")
 
 if __name__ == "__main__":
     app()
