@@ -50,6 +50,8 @@ export function TestFindingsView({
   const [subTab, setSubTab] = useState<SubTab>("overview");
   const [data, setData] = useState<Record<string, any> | null>(null);
   const [loading, setLoading] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [progress, setProgress] = useState<{ stage: string; detail: string; percent: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [expandedEp, setExpandedEp] = useState<Record<string, boolean>>({});
@@ -92,6 +94,43 @@ export function TestFindingsView({
       alive = false;
     };
   }, [effectiveRunId]);
+
+  useEffect(() => {
+    if (!loading || !effectiveRunId) return;
+    let alive = true;
+    const startedAt = Date.now();
+    setElapsedSec(0);
+    setProgress({ stage: "Starting analysis...", detail: effectiveRunId, percent: 5 });
+
+    const tick = window.setInterval(() => {
+      if (alive) setElapsedSec((Date.now() - startedAt) / 1000);
+    }, 200);
+
+    const poll = async () => {
+      try {
+        const res = await fetch(`/api/runs/${encodeURIComponent(effectiveRunId)}/findings/progress`);
+        if (!res.ok || !alive) return;
+        const p = await res.json();
+        if (alive && p && typeof p.percent === "number") {
+          setProgress({
+            stage: String(p.stage || "Analyzing..."),
+            detail: String(p.detail || ""),
+            percent: Math.max(5, Math.min(100, p.percent)),
+          });
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    };
+    poll();
+    const poller = window.setInterval(poll, 500);
+
+    return () => {
+      alive = false;
+      window.clearInterval(tick);
+      window.clearInterval(poller);
+    };
+  }, [loading, effectiveRunId]);
 
   useEffect(() => {
     if (subTab !== "compare" || !effectiveRunId || !baselineId || baselineId === effectiveRunId) {
@@ -211,8 +250,29 @@ export function TestFindingsView({
       {subTab === "bugs" ? (
         <VerificationView runs={runs} selectedRunId={effectiveRunId} onSelectRun={onSelectRun} />
       ) : loading ? (
-        <div className="rounded-lg border border-white/[0.08] bg-[#15181E] p-10 text-xs text-slate-400">
-          Analyzing traces, manifest, and canonical domain model...
+        <div className="rounded-lg border border-white/[0.08] bg-[#15181E] p-8 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="font-medium text-slate-200">
+                {progress?.stage || "Analyzing traces, manifest, and canonical domain model..."}
+              </span>
+            </div>
+            <div className="mono-num text-slate-400 flex items-center gap-3">
+              <span>{progress?.percent ?? 5}%</span>
+              <span className="text-emerald-400">{elapsedSec.toFixed(1)}s</span>
+            </div>
+          </div>
+          <div className="h-2 w-full rounded bg-white/[0.06] overflow-hidden">
+            <div
+              className="h-full bg-emerald-500 transition-all duration-300"
+              style={{ width: `${Math.max(5, progress?.percent ?? 5)}%` }}
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] mono-num text-slate-500">
+            <span>{progress?.detail || "Reading run artifacts..."}</span>
+            <span>Cached to findings_cache.json after first load</span>
+          </div>
         </div>
       ) : !data ? (
         <div className="rounded-lg border border-dashed border-white/10 p-10 text-center text-xs text-slate-500">
