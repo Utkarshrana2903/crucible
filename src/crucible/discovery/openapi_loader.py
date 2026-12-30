@@ -22,9 +22,16 @@ from crucible.core.graph_schema import (
 
 DEFAULT_OPENAPI_PATHS: tuple[str, ...] = (
     "/openapi.json",
-    "/swagger.json",
+    "/api/v1/openapi.json",
     "/api/openapi.json",
+    "/v1/openapi.json",
+    "/api/v2/openapi.json",
+    "/swagger.json",
+    "/v1/swagger.json",
+    "/api/swagger.json",
     "/v3/api-docs",
+    "/api-docs/openapi.json",
+    "/docs-json",
 )
 
 WRITE_METHODS: frozenset[HTTPMethod] = frozenset(
@@ -280,6 +287,23 @@ def _pick_json_schema(content: Any, spec: dict[str, Any]) -> dict[str, Any] | No
     return None
 
 
+def _pick_request_schema(content: Any, spec: dict[str, Any]) -> dict[str, Any] | None:
+    schema = _pick_json_schema(content, spec)
+    if schema is not None:
+        return schema
+    if not isinstance(content, dict):
+        return None
+    for media_type in ("application/x-www-form-urlencoded", "multipart/form-data"):
+        media_obj = content.get(media_type)
+        if isinstance(media_obj, dict) and isinstance(media_obj.get("schema"), dict):
+            resolved = _resolve_refs(media_obj["schema"], spec)
+            if isinstance(resolved, dict):
+                resolved = dict(resolved)
+                resolved["x-content-type"] = media_type
+            return resolved
+    return None
+
+
 def _extract_request_body(
     operation: dict[str, Any],
     spec: dict[str, Any],
@@ -289,7 +313,7 @@ def _extract_request_body(
     if raw_body is not None:
         resolved_body = _deref_shallow(raw_body, spec)
         if isinstance(resolved_body, dict):
-            schema = _pick_json_schema(resolved_body.get("content"), spec)
+            schema = _pick_request_schema(resolved_body.get("content"), spec)
             if schema is not None:
                 return schema
     return swagger2_body
