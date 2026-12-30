@@ -257,12 +257,13 @@ def _extract_token_from_body(body: Any) -> str | None:
         val = body.get(key)
         if isinstance(val, str) and val.strip():
             return val.strip()
-    nested = body.get("data")
-    if isinstance(nested, dict):
-        for key in TOKEN_RESPONSE_KEYS:
-            val = nested.get(key)
-            if isinstance(val, str) and val.strip():
-                return val.strip()
+    for wrapper in ("data", "user", "auth", "result", "account", "session"):
+        nested = body.get(wrapper)
+        if isinstance(nested, dict):
+            for key in TOKEN_RESPONSE_KEYS:
+                val = nested.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
     return None
 
 
@@ -315,10 +316,23 @@ def _build_register_payload(
     schema = ep.request_body_schema if isinstance(ep.request_body_schema, dict) else {}
     props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
 
-    if props:
-        synthesized = synthesize_value_from_schema(schema)
+    # Unwrap single nested object envelope (e.g. RealWorld {"user": {"email": ..., "password": ...}})
+    envelope_key: str | None = None
+    target_props = props
+    target_schema = schema
+    if len(props) == 1:
+        sole_key, sole_spec = next(iter(props.items()))
+        if isinstance(sole_spec, dict) and (
+            sole_spec.get("type") == "object" or isinstance(sole_spec.get("properties"), dict)
+        ):
+            envelope_key = sole_key
+            target_schema = sole_spec
+            target_props = sole_spec.get("properties") if isinstance(sole_spec.get("properties"), dict) else {}
+
+    if target_props:
+        synthesized = synthesize_value_from_schema(target_schema)
         body: dict[str, Any] = dict(synthesized) if isinstance(synthesized, dict) else {}
-        for field_name in list(props.keys()):
+        for field_name in list(target_props.keys()):
             low = field_name.lower()
             if "email" in low:
                 body[field_name] = creds.email
@@ -348,7 +362,7 @@ def _build_register_payload(
                         break
             body[ov_key] = matched_val
 
-    return body
+    return {envelope_key: body} if envelope_key else body
 
 
 def _build_login_payload(
@@ -358,18 +372,28 @@ def _build_login_payload(
     schema = ep.request_body_schema if isinstance(ep.request_body_schema, dict) else {}
     props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
 
-    if props:
+    envelope_key: str | None = None
+    target_props = props
+    if len(props) == 1:
+        sole_key, sole_spec = next(iter(props.items()))
+        if isinstance(sole_spec, dict) and (
+            sole_spec.get("type") == "object" or isinstance(sole_spec.get("properties"), dict)
+        ):
+            envelope_key = sole_key
+            target_props = sole_spec.get("properties") if isinstance(sole_spec.get("properties"), dict) else {}
+
+    if target_props:
         body: dict[str, Any] = {}
-        for field_name in props.keys():
+        for field_name in target_props.keys():
             low = field_name.lower()
             if "email" in low:
                 body[field_name] = creds.email
             elif "password" in low or "passwd" in low:
                 body[field_name] = creds.password
             elif low in {"username", "user_name", "identifier", "login"}:
-                body[field_name] = creds.email if "email" not in props else creds.username
+                body[field_name] = creds.email if "email" not in target_props else creds.username
         if body:
-            return body
+            return {envelope_key: body} if envelope_key else body
 
     return {"email": creds.email, "password": creds.password}
 
@@ -517,18 +541,43 @@ class PopulationFactory:
         creds = self.vault.get(session.credentials_ref)
         payload = _build_register_payload(ep, creds, session.role_definition)
 
+        reg_ct = (
+            str(ep.request_body_schema.get("x-content-type"))
+            if isinstance(ep.request_body_schema, dict) and ep.request_body_schema.get("x-content-type")
+            else "application/json"
+        )
         event = await self.toolkit.execute_request(
             method=ep.method,
             path=ep.path,
             memory=session.memory,
             endpoint_id=ep.id,
             auth_scheme=AuthSchemeType.NONE,
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": reg_ct},
             body=payload,
             is_auth_step=True,
             skip_auto_auth=True,
             agent_thought=f"[sim:register] provisioning {session.actor_id} ({session.role})",
         )
+
+        if (
+            (event.status_code is None or not (200 <= event.status_code < 300))
+            and not _looks_like_existing_account(event.status_code, event.response_body)
+            and reg_ct == "application/json"
+            and isinstance(payload, dict)
+            and "user" not in payload
+        ):
+            event = await self.toolkit.execute_request(
+                method=ep.method,
+                path=ep.path,
+                memory=session.memory,
+                endpoint_id=ep.id,
+                auth_scheme=AuthSchemeType.NONE,
+                headers={"Content-Type": reg_ct},
+                body={"user": payload},
+                is_auth_step=True,
+                skip_auto_auth=True,
+                agent_thought=f"[sim:register] retrying nested user envelope for {session.actor_id}",
+            )
 
         if event.status_code is not None and 200 <= event.status_code < 300:
             session.record.status = ActorStatus.REGISTERED
@@ -586,18 +635,42 @@ class PopulationFactory:
         creds = self.vault.get(session.credentials_ref)
         payload = _build_login_payload(ep, creds)
 
+        login_ct = (
+            str(ep.request_body_schema.get("x-content-type"))
+            if isinstance(ep.request_body_schema, dict) and ep.request_body_schema.get("x-content-type")
+            else "application/json"
+        )
         event = await self.toolkit.execute_request(
             method=ep.method,
             path=ep.path,
             memory=session.memory,
             endpoint_id=ep.id,
             auth_scheme=AuthSchemeType.NONE,
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": login_ct},
             body=payload,
             is_auth_step=True,
             skip_auto_auth=True,
             agent_thought=f"[sim:auth] authenticating {session.actor_id} ({session.role})",
         )
+
+        if (
+            (event.status_code is None or not (200 <= event.status_code < 300))
+            and login_ct == "application/json"
+            and isinstance(payload, dict)
+            and "user" not in payload
+        ):
+            event = await self.toolkit.execute_request(
+                method=ep.method,
+                path=ep.path,
+                memory=session.memory,
+                endpoint_id=ep.id,
+                auth_scheme=AuthSchemeType.NONE,
+                headers={"Content-Type": login_ct},
+                body={"user": payload},
+                is_auth_step=True,
+                skip_auto_auth=True,
+                agent_thought=f"[sim:auth] retrying nested user envelope for {session.actor_id}",
+            )
 
         if event.status_code is None or not (200 <= event.status_code < 300):
             session.mark_failed(
@@ -626,6 +699,53 @@ class PopulationFactory:
         if verify_profile and session.role_definition.profile_endpoint_id:
             await self.verify_actor_profile(session)
 
+        return True
+
+    async def reauthenticate_actor(self, session: ActorSession) -> bool:
+        """Refresh an expired session token/cookie mid-workflow without mutating actor status."""
+        login_ep_id = session.role_definition.login_endpoint_id
+        if not login_ep_id:
+            return False
+        ep = self.graph.get_endpoint(login_ep_id)
+        if ep is None:
+            return False
+        try:
+            creds = self.vault.get(session.credentials_ref)
+        except KeyError:
+            return False
+
+        payload = _build_login_payload(ep, creds)
+        login_ct = (
+            str(ep.request_body_schema.get("x-content-type"))
+            if isinstance(ep.request_body_schema, dict) and ep.request_body_schema.get("x-content-type")
+            else "application/json"
+        )
+        event = await self.toolkit.execute_request(
+            method=ep.method,
+            path=ep.path,
+            memory=session.memory,
+            endpoint_id=ep.id,
+            auth_scheme=AuthSchemeType.NONE,
+            headers={"Content-Type": login_ct},
+            body=payload,
+            is_auth_step=True,
+            skip_auto_auth=True,
+            agent_thought=f"[sim:reauth] refreshing expired session for {session.actor_id} ({session.role})",
+        )
+        if event.status_code is None or not (200 <= event.status_code < 300):
+            return False
+
+        token = _extract_token_from_body(event.response_body) or session.memory.get_var("auth_token")
+        if token:
+            session.memory.set_var("auth_token", str(token))
+            self.vault.set_token(session.credentials_ref, str(token))
+
+        if not (bool(token) or bool(session.memory.cookies)):
+            return False
+
+        session.record.session_state["reauth_count"] = int(
+            session.record.session_state.get("reauth_count", 0)
+        ) + 1
         return True
 
     async def verify_actor_profile(self, session: ActorSession) -> dict[str, Any] | None:
