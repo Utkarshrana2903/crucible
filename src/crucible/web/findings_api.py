@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import csv
+import heapq
+import threading
+import time
 import io
 import json
 from datetime import datetime
@@ -14,6 +17,97 @@ from crucible.web.reports_api import generate_reports_sync, parse_verification_r
 from crucible.web.workspaces import _find_disk_run_dir, _safe_load_json
 
 STAGE4_P95_BUDGET_MS = 1500.0
+
+FINDINGS_CACHE_VERSION = 1
+_PROGRESS_LOCK = threading.Lock()
+_FINDINGS_PROGRESS: dict[str, dict[str, Any]] = {}
+
+
+def _set_findings_progress(
+    run_id: str,
+    percent: int,
+    stage: str,
+    detail: str = "",
+) -> None:
+    with _PROGRESS_LOCK:
+        prev = _FINDINGS_PROGRESS.get(run_id, {})
+        started = float(prev.get("started_at") or time.monotonic())
+        _FINDINGS_PROGRESS[run_id] = {
+            "run_id": run_id,
+            "percent": max(0, min(100, int(percent))),
+            "stage": stage,
+            "detail": detail,
+            "started_at": started,
+            "elapsed_seconds": round(time.monotonic() - started, 1),
+            "done": percent >= 100,
+        }
+
+
+def get_findings_progress(run_id: str) -> dict[str, Any]:
+    with _PROGRESS_LOCK:
+        cur = _FINDINGS_PROGRESS.get(run_id)
+        if not cur:
+            return {
+                "run_id": run_id,
+                "percent": 0,
+                "stage": "Waiting to start...",
+                "detail": "",
+                "elapsed_seconds": 0.0,
+                "done": False,
+            }
+        out = dict(cur)
+        if not out.get("done"):
+            out["elapsed_seconds"] = round(time.monotonic() - float(out["started_at"]), 1)
+        out.pop("started_at", None)
+        return out
+
+
+def _findings_cache_fingerprint(run_dir: Path) -> dict[str, Any]:
+    fp: dict[str, Any] = {"v": FINDINGS_CACHE_VERSION}
+    for name in ("traces.jsonl", "sim_manifest.json", "report.md"):
+        p = run_dir / name
+        if p.is_file():
+            st = p.stat()
+            fp[name] = [st.st_size, int(st.st_mtime_ns)]
+        else:
+            fp[name] = None
+    return fp
+
+
+def _load_findings_cache(run_dir: Path) -> dict[str, Any] | None:
+    cp = run_dir / "findings_cache.json"
+    if not cp.is_file():
+        return None
+    try:
+        raw = json.loads(cp.read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and raw.get("_fingerprint") == _findings_cache_fingerprint(run_dir):
+            data = raw.get("data")
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        return None
+    return None
+
+
+def _save_findings_cache(run_dir: Path, data: dict[str, Any]) -> None:
+    cp = run_dir / "findings_cache.json"
+    tmp = run_dir / "findings_cache.json.tmp"
+    try:
+        payload = {"_fingerprint": _findings_cache_fingerprint(run_dir), "data": data}
+        tmp.write_text(json.dumps(payload, default=str), encoding="utf-8")
+        tmp.replace(cp)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+
+def _pct_sorted(s: list[float], p: float) -> float:
+    if not s:
+        return 0.0
+    idx = min(len(s) - 1, max(0, int(round((p / 100.0) * (len(s) - 1)))))
+    return round(s[idx], 2)
 
 
 def _pct(vals: list[float], p: float) -> float:
@@ -39,14 +133,18 @@ def _role_from_agent_id(agent_id: str) -> str:
     return agent_id or "unknown"
 
 
-def _load_traces(run_dir: Path) -> list[dict[str, Any]]:
+def _load_traces(run_dir: Path, run_id: str | None = None) -> list[dict[str, Any]]:
     tp = run_dir / "traces.jsonl"
     if not tp.is_file():
         return []
+    total_bytes = max(1, tp.stat().st_size)
+    size_mb = total_bytes / (1024 * 1024)
     rows: list[dict[str, Any]] = []
-    with tp.open("r", encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            line = line.strip()
+    read_bytes = 0
+    with tp.open("rb") as fh:
+        for idx, raw_line in enumerate(fh, 1):
+            read_bytes += len(raw_line)
+            line = raw_line.strip()
             if not line:
                 continue
             try:
@@ -55,6 +153,14 @@ def _load_traces(run_dir: Path) -> list[dict[str, Any]]:
                     rows.append(ev)
             except Exception:
                 continue
+            if run_id and idx % 2500 == 0:
+                frac = min(1.0, read_bytes / total_bytes)
+                _set_findings_progress(
+                    run_id,
+                    10 + int(frac * 35),
+                    "Streaming traces.jsonl",
+                    f"{len(rows):,} events parsed ({size_mb:.1f} MB file)",
+                )
     return rows
 
 
@@ -107,7 +213,31 @@ def _snippet(val: Any, limit: int = 220) -> str:
     return s[:limit] + ("..." if len(s) > limit else "")
 
 
-def build_test_findings_sync(run_id: str) -> dict[str, Any] | None:
+def build_test_findings_sync(run_id: str, *, force_refresh: bool = False) -> dict[str, Any] | None:
+    found = _find_disk_run_dir(run_id)
+    if not found:
+        return None
+    _, run_dir = found
+
+    with _PROGRESS_LOCK:
+        _FINDINGS_PROGRESS.pop(run_id, None)
+
+    if not force_refresh:
+        cached = _load_findings_cache(run_dir)
+        if cached is not None:
+            _set_findings_progress(run_id, 100, "Loaded from cache", "findings_cache.json")
+            return cached
+
+    _set_findings_progress(run_id, 5, "Loading manifest & metadata", run_id)
+    data = _build_test_findings_uncached(run_id)
+    if data is not None:
+        _set_findings_progress(run_id, 96, "Caching findings to disk", "Writing findings_cache.json")
+        _save_findings_cache(run_dir, data)
+        _set_findings_progress(run_id, 100, "Complete", f"{data.get('scorecard', {}).get('total_requests', 0):,} requests analyzed")
+    return data
+
+
+def _build_test_findings_uncached(run_id: str) -> dict[str, Any] | None:
     found = _find_disk_run_dir(run_id)
     if not found:
         return None
@@ -117,15 +247,17 @@ def build_test_findings_sync(run_id: str) -> dict[str, Any] | None:
     manifest = _safe_load_json(run_dir / "sim_manifest.json")
     metrics = manifest.get("metrics") if isinstance(manifest.get("metrics"), dict) else {}
     actors_list = manifest.get("actors") if isinstance(manifest.get("actors"), list) else []
-    traces = _load_traces(run_dir)
+    traces = _load_traces(run_dir, run_id=run_id)
     verif = parse_verification_report(run_id) or {"has_report": False, "stage4_status": None, "findings": []}
 
+    _set_findings_progress(run_id, 48, "Building canonical domain model", f"{len(traces):,} traces loaded")
     canonical: dict[str, Any] = {}
     try:
         canonical = build_canonical_report_model(run_dir)
     except Exception:
         canonical = {}
 
+    _set_findings_progress(run_id, 65, "Computing endpoint latency percentiles", f"{len(traces):,} traces")
     # --- 1. Endpoint Tail-Latency Anatomy & Outliers ---
     ep_groups: dict[str, list[dict[str, Any]]] = {}
     total_lat_sum = 0.0
@@ -160,20 +292,21 @@ def build_test_findings_sync(run_id: str) -> dict[str, Any] | None:
         s4 = sum(1 for e in evs if isinstance(e.get("status_code"), int) and 400 <= e["status_code"] < 500)
         s5 = sum(1 for e in evs if isinstance(e.get("status_code"), int) and e["status_code"] >= 500)
         ne = sum(1 for e in evs if not isinstance(e.get("status_code"), int))
-        p50 = _pct(lats, 50)
-        p90 = _pct(lats, 90)
-        p95 = _pct(lats, 95)
-        p99 = _pct(lats, 99)
-        mx = round(max(lats), 2) if lats else 0.0
-        cum_ms = sum(lats)
+        lats_sorted = sorted(lats)
+        p50 = _pct_sorted(lats_sorted, 50)
+        p90 = _pct_sorted(lats_sorted, 90)
+        p95 = _pct_sorted(lats_sorted, 95)
+        p99 = _pct_sorted(lats_sorted, 99)
+        mx = round(lats_sorted[-1], 2) if lats_sorted else 0.0
+        cum_ms = sum(lats_sorted)
         share_pct = round((cum_ms / total_lat_sum) * 100.0, 1) if total_lat_sum > 0 else 0.0
         jitter = round(p99 / p50, 2) if p50 > 0 else 0.0
 
-        slowest = sorted(
-            [e for e in evs if isinstance(e.get("latency_ms"), (int, float))],
+        slowest = heapq.nlargest(
+            5,
+            (e for e in evs if isinstance(e.get("latency_ms"), (int, float))),
             key=lambda e: float(e["latency_ms"]),
-            reverse=True,
-        )[:5]
+        )
         slowest_rows = [
             {
                 "timestamp": e.get("timestamp"),
@@ -252,6 +385,7 @@ def build_test_findings_sync(run_id: str) -> dict[str, Any] | None:
         "findings_count": len(verif.get("findings") or []),
     }
 
+    _set_findings_progress(run_id, 78, "Analyzing workflow funnels & branches", "")
     # --- 3. Workflow Step Funnel & Branch Split ---
     action_to_ep = _extract_action_endpoint_map(repo_path)
     wf_defs = _load_workflows_defs(repo_path)
@@ -340,6 +474,7 @@ def build_test_findings_sync(run_id: str) -> dict[str, Any] | None:
             "steps": steps_out,
         })
 
+    _set_findings_progress(run_id, 84, "Computing role utilization", "")
     # --- 4. Role Breakdown & Worker Utilization ---
     actor_meta_by_id: dict[str, dict[str, Any]] = {}
     merchant_label_by_id: dict[str, str] = {}
@@ -404,6 +539,7 @@ def build_test_findings_sync(run_id: str) -> dict[str, Any] | None:
             "error_rate_pct": round((errs / reqs) * 100.0, 2) if b["total_requests"] > 0 else 0.0,
         })
 
+    _set_findings_progress(run_id, 90, "Correlating journeys & WorldBus handoffs", "")
     # --- 5. Correlated End-to-End Journeys & WorldBus Handoff Wait / Partition Balance ---
     canonical_actions = canonical.get("actions") if isinstance(canonical.get("actions"), list) else []
     by_entity: dict[str, list[dict[str, Any]]] = {}
