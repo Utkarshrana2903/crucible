@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+﻿import { useEffect, useState, type FormEvent } from "react";
 import {
   Activity,
   FolderOpen,
@@ -9,9 +9,25 @@ import {
   AlertTriangle,
   ArrowRight,
   DownloadCloud,
+  Play,
+  Square,
+  RotateCcw,
+  Terminal,
+  Wrench,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
-import type { ProbeResult, WorkspaceInfo } from "../types";
+import type { ProbeResult, RuntimeStatus, WorkspaceInfo } from "../types";
 import { api } from "../api";
+
+const TRANSITIONAL_STATES = new Set(["preparing", "building", "starting", "probing", "stopping"]);
+
+function stateBadgeClass(state: RuntimeStatus["state"]) {
+  if (state === "ready") return "border-emerald-500/40 bg-emerald-500/15 text-emerald-400";
+  if (state === "failed") return "border-rose-500/40 bg-rose-500/15 text-rose-400";
+  if (TRANSITIONAL_STATES.has(state)) return "border-amber-500/40 bg-amber-500/15 text-amber-300";
+  return "border-white/10 bg-white/5 text-slate-400";
+}
 
 export function WorkspacesView({
   workspaces,
@@ -37,6 +53,68 @@ export function WorkspacesView({
   const [error, setError] = useState<string | null>(null);
   const [probes, setProbes] = useState<Record<string, ProbeResult>>({});
   const [probingId, setProbingId] = useState<string | null>(null);
+
+  // Universal Target Runtime state per workspace
+  const [runtimes, setRuntimes] = useState<Record<string, RuntimeStatus>>({});
+  const [driverChoice, setDriverChoice] = useState<Record<string, "compose" | "dockerfile" | "native">>({});
+  const [customCmds, setCustomCmds] = useState<Record<string, string>>({});
+  const [openLogs, setOpenLogs] = useState<Record<string, boolean>>({});
+  const [runtimeBusy, setRuntimeBusy] = useState<Record<string, boolean>>({});
+
+  // Initial runtime status load for all workspaces
+  useEffect(() => {
+    let alive = true;
+    workspaces.forEach((ws) => {
+      api
+        .getRuntime(ws.id, true)
+        .then((rt) => {
+          if (!alive) return;
+          setRuntimes((prev) => ({ ...prev, [ws.id]: rt }));
+          setDriverChoice((prev) => (prev[ws.id] ? prev : { ...prev, [ws.id]: rt.driver }));
+          setCustomCmds((prev) =>
+            prev[ws.id] !== undefined ? prev : { ...prev, [ws.id]: rt.detection.native_command || "" }
+          );
+        })
+        .catch(() => {
+          // ignore
+        });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [workspaces.map((w) => w.id).join(",")]);
+
+  // Poll any workspace currently booting, stopping, or with logs open
+  const activePollIds = workspaces
+    .map((w) => w.id)
+    .filter((id) => {
+      const rt = runtimes[id];
+      return rt && (TRANSITIONAL_STATES.has(rt.state) || (openLogs[id] && rt.state === "ready"));
+    });
+
+  useEffect(() => {
+    if (activePollIds.length === 0) return;
+    let alive = true;
+    const timer = window.setInterval(async () => {
+      for (const id of activePollIds) {
+        try {
+          const prevState = runtimes[id]?.state;
+          const next = await api.getRuntime(id, true);
+          if (!alive) return;
+          setRuntimes((p) => ({ ...p, [id]: next }));
+          if (prevState && prevState !== "ready" && next.state === "ready") {
+            onRefresh().catch(() => {});
+          }
+        } catch {
+          // ignore transient poll errors
+        }
+      }
+    }, 1200);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [activePollIds.join(","), runtimes, openLogs, onRefresh]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -80,7 +158,8 @@ export function WorkspacesView({
   async function handleProbe(ws: WorkspaceInfo) {
     setProbingId(ws.id);
     try {
-      const res = await api.probeWorkspace(ws.id, ws.target_url);
+      const url = runtimes[ws.id]?.target_url || ws.target_url;
+      const res = await api.probeWorkspace(ws.id, url);
       setProbes((p) => ({ ...p, [ws.id]: res }));
       onProbeResult(ws.id, res);
     } catch (err) {
@@ -104,6 +183,35 @@ export function WorkspacesView({
     }
   }
 
+  async function handleStartRuntime(ws: WorkspaceInfo, applyFix?: string) {
+    setRuntimeBusy((p) => ({ ...p, [ws.id]: true }));
+    setOpenLogs((p) => ({ ...p, [ws.id]: true }));
+    setError(null);
+    try {
+      const driver = driverChoice[ws.id] || runtimes[ws.id]?.detection.default_driver || "compose";
+      const custom_command = driver === "native" ? (customCmds[ws.id] || "").trim() || undefined : undefined;
+      const rt = await api.startRuntime(ws.id, { driver, custom_command, apply_fix: applyFix });
+      setRuntimes((p) => ({ ...p, [ws.id]: rt }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRuntimeBusy((p) => ({ ...p, [ws.id]: false }));
+    }
+  }
+
+  async function handleStopRuntime(ws: WorkspaceInfo, resetVolumes = false) {
+    setRuntimeBusy((p) => ({ ...p, [ws.id]: true }));
+    setError(null);
+    try {
+      const rt = await api.stopRuntime(ws.id, resetVolumes);
+      setRuntimes((p) => ({ ...p, [ws.id]: rt }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRuntimeBusy((p) => ({ ...p, [ws.id]: false }));
+    }
+  }
+
   async function handleDelete(wsId: string) {
     await api.removeWorkspace(wsId);
     await onRefresh();
@@ -114,7 +222,7 @@ export function WorkspacesView({
       <div>
         <h1 className="text-xl font-semibold tracking-tight text-white">Workspaces &amp; Target Intake</h1>
         <p className="text-sm text-slate-400 mt-1">
-          Open a local backend directory or clone any public GitHub repository into an isolated sandbox, then probe target connectivity.
+          Open a local backend or clone any public GitHub repo, then boot it directly via Docker Compose, Dockerfile, or Native runtime without leaving the browser.
         </p>
       </div>
 
@@ -185,7 +293,6 @@ export function WorkspacesView({
               </div>
             </>
           )}
-
           <div className="lg:col-span-4">
             <label className="block text-[11px] text-slate-400 mb-1">Target Base URL</label>
             <input
@@ -227,6 +334,12 @@ export function WorkspacesView({
         {workspaces.map((ws) => {
           const isSelected = ws.id === activeId;
           const probe = probes[ws.id];
+          const rt = runtimes[ws.id];
+          const selectedDriver = driverChoice[ws.id] || rt?.detection.default_driver || "native";
+          const isTransitioning = !!rt && TRANSITIONAL_STATES.has(rt.state);
+          const isRunning = rt?.state === "ready" || isTransitioning;
+          const logsExpanded = !!openLogs[ws.id];
+
           return (
             <div
               key={ws.id}
@@ -238,16 +351,25 @@ export function WorkspacesView({
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="text-sm font-semibold text-white truncate">{ws.name}</h3>
                     {isSelected && (
                       <span className="text-[10px] mono-num uppercase px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                         Active
                       </span>
                     )}
+                    {rt && (
+                      <span className={`text-[10px] mono-num uppercase px-1.5 py-0.5 rounded border inline-flex items-center gap-1 ${stateBadgeClass(rt.state)}`}>
+                        {isTransitioning && <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse" />}
+                        {rt.state === "ready" && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
+                        {rt.state}
+                      </span>
+                    )}
                   </div>
                   <div className="mono-num text-[11px] text-slate-500 truncate mt-1">{ws.repo_path}</div>
-                  <div className="mono-num text-[11px] text-slate-400 mt-0.5">{ws.target_url}</div>
+                  <div className="mono-num text-[11px] text-slate-400 mt-0.5">
+                    {rt?.target_url || ws.target_url}
+                  </div>
                 </div>
                 <button
                   onClick={() => handleDelete(ws.id)}
@@ -276,6 +398,140 @@ export function WorkspacesView({
               {ws.roles.length > 0 && (
                 <div className="mt-3 text-[11px] text-slate-400">
                   Roles: <span className="mono-num text-slate-300">{ws.roles.join(", ")}</span>
+                </div>
+              )}
+
+              {/* Universal Target Runtime Panel */}
+              {rt && (
+                <div className="mt-4 rounded-md border border-white/[0.08] bg-[#0E1013] p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] uppercase tracking-wider text-slate-500">Runtime:</span>
+                      <select
+                        value={selectedDriver}
+                        disabled={isRunning}
+                        onChange={(e) =>
+                          setDriverChoice((p) => ({
+                            ...p,
+                            [ws.id]: e.target.value as "compose" | "dockerfile" | "native",
+                          }))
+                        }
+                        className="mono-num text-[11px] rounded border border-white/10 bg-[#15181E] px-2 py-1 text-slate-200 focus:outline-none focus:border-emerald-500/60 disabled:opacity-50"
+                      >
+                        {rt.detection.available_drivers.map((d) => (
+                          <option key={d} value={d}>
+                            {d === "compose"
+                              ? `Docker Compose (${rt.detection.compose_files[0] || "compose"})`
+                              : d === "dockerfile"
+                              ? `Dockerfile (:${rt.detection.dockerfile_port})`
+                              : `Native${rt.detection.native_stack ? ` (${rt.detection.native_stack})` : ""}`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {!isRunning ? (
+                        <button
+                          type="button"
+                          onClick={() => handleStartRuntime(ws)}
+                          disabled={runtimeBusy[ws.id]}
+                          className="inline-flex items-center gap-1 rounded bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 px-2.5 py-1 text-[11px] font-semibold text-[#0A140F] cursor-pointer"
+                        >
+                          <Play className="w-3 h-3 fill-current" />
+                          Start Target
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleStopRuntime(ws, false)}
+                            disabled={runtimeBusy[ws.id]}
+                            className="inline-flex items-center gap-1 rounded border border-rose-500/35 bg-rose-500/15 hover:bg-rose-500/25 px-2.5 py-1 text-[11px] font-medium text-rose-300 cursor-pointer disabled:opacity-40"
+                          >
+                            <Square className="w-3 h-3 fill-current" />
+                            Stop
+                          </button>
+                          {rt.driver === "compose" && (
+                            <button
+                              type="button"
+                              onClick={() => handleStopRuntime(ws, true)}
+                              disabled={runtimeBusy[ws.id]}
+                              title="Stop and remove Docker volumes (fresh DB)"
+                              className="inline-flex items-center gap-1 rounded border border-white/10 bg-[#1E222B] hover:bg-[#272C38] px-2 py-1 text-[11px] text-slate-300 cursor-pointer disabled:opacity-40"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              Reset DB
+                            </button>
+                          )}
+                        </>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => setOpenLogs((p) => ({ ...p, [ws.id]: !p[ws.id] }))}
+                        className="inline-flex items-center gap-1 rounded border border-white/10 bg-[#15181E] hover:bg-white/5 px-2 py-1 text-[11px] text-slate-300 cursor-pointer"
+                        title="Toggle live runtime logs"
+                      >
+                        <Terminal className="w-3 h-3" />
+                        Logs
+                        {logsExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {selectedDriver === "native" && (
+                    <input
+                      type="text"
+                      value={customCmds[ws.id] ?? ""}
+                      disabled={isRunning}
+                      onChange={(e) => setCustomCmds((p) => ({ ...p, [ws.id]: e.target.value }))}
+                      placeholder="Start command (e.g. uv run uvicorn app.main:app --port {port} or npm run dev)"
+                      className="w-full mono-num text-[11px] rounded border border-white/10 bg-[#15181E] px-2.5 py-1.5 text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500/60 disabled:opacity-50"
+                    />
+                  )}
+
+                  {rt.services.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mono-num text-[10px]">
+                      {rt.services.map((svc) => (
+                        <span
+                          key={svc.name}
+                          className="px-2 py-0.5 rounded border border-white/10 bg-[#15181E] text-slate-300"
+                        >
+                          {svc.name}
+                          {svc.ports.length > 0 ? ` :${svc.ports.join(",")}` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {rt.error && (
+                    <div className="rounded border border-rose-500/30 bg-rose-500/10 p-2.5 text-[11px] space-y-2">
+                      <div className="text-rose-300 font-medium">
+                        {rt.diagnostic ? rt.diagnostic.title : "Target boot failed"}
+                      </div>
+                      <div className="mono-num text-[10px] text-rose-200/80 break-words">
+                        {rt.diagnostic ? rt.diagnostic.detail : rt.error}
+                      </div>
+                      {rt.diagnostic?.fix_id && (
+                        <button
+                          type="button"
+                          onClick={() => handleStartRuntime(ws, rt.diagnostic!.fix_id!)}
+                          disabled={runtimeBusy[ws.id]}
+                          className="inline-flex items-center gap-1.5 rounded bg-amber-500 hover:bg-amber-400 text-[#0A140F] font-semibold px-2.5 py-1 text-[11px] cursor-pointer"
+                        >
+                          <Wrench className="w-3 h-3" />
+                          {rt.diagnostic.fix_label || "Apply Crucible Override & Retry"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {logsExpanded && (
+                    <pre className="rounded border border-white/[0.06] bg-[#080A0D] p-2.5 mono-num text-[10px] leading-relaxed text-slate-300 max-h-[200px] overflow-auto whitespace-pre-wrap">
+                      {(rt.logs && rt.logs.length > 0 ? rt.logs : ["(no runtime logs yet — click Start Target)"]).join("\n")}
+                    </pre>
+                  )}
                 </div>
               )}
 
