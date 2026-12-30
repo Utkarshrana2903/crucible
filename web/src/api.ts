@@ -8,6 +8,7 @@ import type {
   TraceRow,
   UploadedPdfVerification,
   VerificationReport,
+  RuntimeStatus,
   WorkspaceInfo,
 } from "./types";
 
@@ -45,6 +46,22 @@ export const api = {
     req<ProbeResult>(`/api/workspaces/${id}/probe`, {
       method: "POST",
       body: JSON.stringify({ target_url: target_url || null }),
+    }),
+
+  getRuntime: (id: string, includeLogs = true) =>
+    req<RuntimeStatus>(`/api/workspaces/${id}/runtime?include_logs=${includeLogs ? "true" : "false"}`),
+  startRuntime: (
+    id: string,
+    opts?: { driver?: string; custom_command?: string; compose_files?: string[]; apply_fix?: string }
+  ) =>
+    req<RuntimeStatus>(`/api/workspaces/${id}/runtime/start`, {
+      method: "POST",
+      body: JSON.stringify(opts || {}),
+    }),
+  stopRuntime: (id: string, reset_volumes = false) =>
+    req<RuntimeStatus>(`/api/workspaces/${id}/runtime/stop`, {
+      method: "POST",
+      body: JSON.stringify({ reset_volumes }),
     }),
 
   // Slice 3: Discovery, Auth Studio & Workflows
@@ -122,6 +139,10 @@ export const api = {
     cleanup_via_api: boolean;
   }) => req<RunDetail>("/api/runs/start", { method: "POST", body: JSON.stringify(payload) }),
   abortRun: (runId: string) => req<RunDetail>(`/api/runs/${encodeURIComponent(runId)}/abort`, { method: "POST" }),
+
+  // Central Benchmark Ledger
+  getBenchmarkLedger: () => req<Record<string, any>>(`/api/benchmark-ledger`),
+  syncBenchmarkLedger: () => req<Record<string, any>>(`/api/benchmark-ledger/sync`, { method: "POST" }),
 
   // Test Findings & Compare
   getFindings: (runId: string) => req<Record<string, any>>(`/api/runs/${encodeURIComponent(runId)}/findings`),
