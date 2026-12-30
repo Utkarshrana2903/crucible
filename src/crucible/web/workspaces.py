@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 import httpx
 import yaml
 
+from crucible.discovery.openapi_loader import DEFAULT_OPENAPI_PATHS
 from crucible.web.schemas import (
     FindingItem,
     ProbeResult,
@@ -68,6 +69,21 @@ def _load_registry_entries() -> list[dict[str, str]]:
 def _save_registry_entries(entries: list[dict[str, str]]) -> None:
     REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
     REGISTRY_PATH.write_text(json.dumps(entries, indent=2), encoding="utf-8", newline="\n")
+
+def update_workspace_target_url(workspace_id: str, target_url: str) -> bool:
+    entries = _load_registry_entries()
+    updated = False
+    for entry in entries:
+        rp = Path(entry["repo_path"])
+        if workspace_id_for_path(rp) == workspace_id:
+            if entry.get("target_url") != target_url:
+                entry["target_url"] = target_url
+                updated = True
+            break
+    if updated:
+        _save_registry_entries(entries)
+    return updated
+
 
 
 def _seed_sibling_workspaces() -> list[dict[str, str]]:
@@ -281,7 +297,7 @@ async def probe_target(target_url: str) -> ProbeResult:
     result = ProbeResult(target_url=base, is_localhost=is_local, reachable=False)
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(2.5), follow_redirects=True) as client:
-        for path in ("/health", "/api/v1/health", "/api/health", "/"):
+        for path in ("/health", "/api/v1/health", "/api/v1/utils/health-check/", "/api/health", "/docs", "/"):
             t0 = time.perf_counter()
             try:
                 resp = await client.get(f"{base}{path}")
@@ -290,26 +306,29 @@ async def probe_target(target_url: str) -> ProbeResult:
                 result.status_code = resp.status_code
                 result.health_path = path
                 result.health_ok = 200 <= resp.status_code < 400
-                break
+                if result.health_ok:
+                    break
             except Exception as exc:
                 result.error = f"{type(exc).__name__}: {exc}"
 
         if result.reachable:
             result.error = None
-            try:
-                oa = await client.get(f"{base}/openapi.json")
-                if oa.status_code == 200:
-                    payload = oa.json()
-                    paths = payload.get("paths") if isinstance(payload, dict) else None
-                    if isinstance(paths, dict):
-                        count = 0
-                        for methods in paths.values():
-                            if isinstance(methods, dict):
-                                count += sum(1 for m in methods if m.lower() in {"get", "post", "put", "patch", "delete"})
-                        result.openapi_ok = True
-                        result.openapi_endpoint_count = count
-            except Exception:
-                pass
+            for oa_path_cand in DEFAULT_OPENAPI_PATHS:
+                try:
+                    oa = await client.get(f"{base}{oa_path_cand}")
+                    if oa.status_code == 200:
+                        payload = oa.json()
+                        paths = payload.get("paths") if isinstance(payload, dict) else None
+                        if isinstance(paths, dict) and ("openapi" in payload or "swagger" in payload):
+                            count = 0
+                            for methods in paths.values():
+                                if isinstance(methods, dict):
+                                    count += sum(1 for m in methods if m.lower() in {"get", "post", "put", "patch", "delete"})
+                            result.openapi_ok = True
+                            result.openapi_endpoint_count = count
+                            break
+                except Exception:
+                    continue
 
     # Probe local Ollama daemon silently
     try:
