@@ -521,6 +521,104 @@ def _extract_ts_interfaces(parsed: ParsedFile) -> dict[str, dict[str, Any]]:
     return models
 
 
+
+def _infer_express_request_body_schema(
+    method: HTTPMethod,
+    norm_path: str,
+    route_text: str,
+    source_lines: list[str],
+    start_line: int,
+) -> dict[str, Any] | None:
+    if method not in {HTTPMethod.POST, HTTPMethod.PUT, HTTPMethod.PATCH}:
+        return None
+
+    low_path = norm_path.lower()
+    # Collect @bodyparam hints from JSDoc block immediately above route
+    jsdoc_fields: list[str] = []
+    for ln in source_lines[max(0, start_line - 26) : max(0, start_line - 1)]:
+        m = re.search(r"@bodyparam\s+([A-Za-z_][\w]*)", ln)
+        if m and m.group(1) not in jsdoc_fields:
+            jsdoc_fields.append(m.group(1))
+
+    body_keys: list[str] = []
+    for k in re.findall(r"\breq\.body\.([A-Za-z_$][\w$]*)", route_text):
+        if k not in body_keys:
+            body_keys.append(k)
+
+    # Also detect `const { a, b } = req.body`
+    for m in re.finditer(r"\{\s*([^}]+)\s*\}\s*=\s*req\.body\b", route_text):
+        for raw_part in m.group(1).split(","):
+            name = raw_part.split(":")[0].split("=")[0].strip()
+            if re.match(r"^[A-Za-z_$][\w$]*$", name) and name not in body_keys:
+                body_keys.append(name)
+
+    if not body_keys:
+        return None
+
+    envelope_names = {"user", "article", "comment", "post", "item", "product", "order", "profile", "account"}
+    if len(body_keys) == 1 and body_keys[0].lower() in envelope_names:
+        wrapper = body_keys[0]
+        wlow = wrapper.lower()
+        inner_props: dict[str, Any] = {}
+        for f in jsdoc_fields:
+            if f.lower() == wlow:
+                continue
+            if "list" in f.lower() or "tags" in f.lower():
+                inner_props[f] = {"type": "array", "items": {"type": "string"}}
+            else:
+                inner_props[f] = {"type": "string"}
+
+        if not inner_props:
+            if wlow == "user":
+                if "login" in low_path:
+                    inner_props = {
+                        "email": {"type": "string", "format": "email"},
+                        "password": {"type": "string"},
+                    }
+                elif method == HTTPMethod.POST:
+                    inner_props = {
+                        "email": {"type": "string", "format": "email"},
+                        "username": {"type": "string"},
+                        "password": {"type": "string"},
+                    }
+                else:
+                    inner_props = {
+                        "bio": {"type": "string"},
+                        "image": {"type": "string"},
+                    }
+            elif wlow == "article":
+                inner_props = {
+                    "title": {"type": "string"},
+                    "description": {"type": "string"},
+                    "body": {"type": "string"},
+                    "tagList": {"type": "array", "items": {"type": "string"}},
+                }
+            elif wlow == "comment":
+                inner_props = {"body": {"type": "string"}}
+            else:
+                inner_props = {"name": {"type": "string"}, "body": {"type": "string"}}
+
+        return {
+            "type": "object",
+            "properties": {
+                wrapper: {
+                    "type": "object",
+                    "properties": inner_props,
+                    "required": list(inner_props.keys()),
+                }
+            },
+            "required": [wrapper],
+        }
+
+    flat_props: dict[str, Any] = {}
+    for k in body_keys:
+        if "email" in k.lower():
+            flat_props[k] = {"type": "string", "format": "email"}
+        else:
+            flat_props[k] = {"type": "string"}
+    return {"type": "object", "properties": flat_props}
+
+
 def _extract_express_file(
     parsed: ParsedFile,
     rel_path: str,
@@ -586,6 +684,11 @@ def _extract_express_file(
             else AuthRequirement(scheme=AuthSchemeType.NONE)
         )
         start_line, end_line = parsed.line_range(route_node)
+        if "_src_lines" not in locals():
+            _src_lines = parsed.source_bytes.decode("utf-8", errors="ignore").splitlines()
+        req_body_schema = _infer_express_request_body_schema(
+            method, norm_path, parsed.node_text(route_node), _src_lines, start_line
+        )
 
         endpoints.append(
             EndpointNode(
@@ -594,6 +697,7 @@ def _extract_express_file(
                 path=norm_path,
                 auth=auth,
                 parameters=_path_param_specs(norm_path),
+                request_body_schema=req_body_schema,
                 chaos=_infer_ast_chaos(method, norm_path, handler_symbol),
                 provenance=SourceProvenance(
                     layer=DiscoveryLayer.TREE_SITTER,
@@ -748,6 +852,114 @@ def _extract_go_file(
     return endpoints, models
 
 
+
+def _resolve_express_file_prefixes(repo_path: Path) -> dict[str, str]:
+    """Propagate Express cross-file Router().use('/api', subRouter) mount prefixes."""
+    js_exts = (".ts", ".js", ".mts", ".mjs", ".cjs")
+    files: dict[str, str] = {}
+    for p in repo_path.rglob("*"):
+        if not p.is_file() or p.suffix.lower() not in js_exts:
+            continue
+        rel_obj = p.relative_to(repo_path)
+        if set(rel_obj.parts) & {"node_modules", "dist", "build", ".git", ".crucible", "e2e", "coverage"}:
+            continue
+        rel = rel_obj.as_posix()
+        try:
+            files[rel] = p.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            continue
+
+    def _resolve_import(from_rel: str, spec: str) -> str | None:
+        if not spec.startswith("."):
+            return None
+        base = (repo_path / from_rel).parent
+        cand = (base / spec).resolve()
+        for trial in [cand] + [Path(str(cand) + ext) for ext in js_exts] + [cand / f"index{ext}" for ext in js_exts]:
+            try:
+                rel = trial.relative_to(repo_path.resolve()).as_posix()
+            except Exception:
+                continue
+            if rel in files:
+                return rel
+        return None
+
+    # Build directed graph: node -> list[(prefix, target_node)]
+    # Node is either a file rel path (default export) or "rel::var"
+    edges: dict[str, list[tuple[str, str]]] = {}
+    roots: list[tuple[str, str]] = []
+
+    import_re = re.compile(r"""import\s+([A-Za-z_$][\w$]*)\s+from\s+['"]([^'"]+)['"]""")
+    req_re = re.compile(r"""(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\(\s*['"]([^'"]+)['"]\s*\)""")
+    use_pref_re = re.compile(r"""\.use\(\s*['"]([^'"]+)['"]\s*,\s*([A-Za-z_$][\w$]*)\s*\)""")
+    use_bare_re = re.compile(r"""\.use\(\s*([A-Za-z_$][\w$]*)\s*\)""")
+
+    for rel, txt in files.items():
+        imports: dict[str, str] = {}
+        for m in import_re.finditer(txt):
+            target = _resolve_import(rel, m.group(2))
+            if target:
+                imports[m.group(1)] = target
+        for m in req_re.finditer(txt):
+            target = _resolve_import(rel, m.group(2))
+            if target:
+                imports[m.group(1)] = target
+
+        def _node_for(ident: str) -> str:
+            return imports.get(ident, f"{rel}::{ident}")
+
+        # Track chained variable declarations: const api = Router().use(a).use(b);
+        for m in re.finditer(r"""(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;]+);""", txt, re.S):
+            var_name, rhs = m.group(1), m.group(2)
+            if ".use(" not in rhs:
+                continue
+            src_node = f"{rel}::{var_name}"
+            for um in use_pref_re.finditer(rhs):
+                edges.setdefault(src_node, []).append((um.group(1), _node_for(um.group(2))))
+            for um in use_bare_re.finditer(rhs):
+                edges.setdefault(src_node, []).append(("", _node_for(um.group(1))))
+
+        # Track export default Router().use('/api', api) or module.exports = ...
+        for m in re.finditer(r"""(?:export\s+default|module\.exports\s*=)\s*([^;]+);""", txt, re.S):
+            rhs = m.group(1)
+            if ".use(" in rhs:
+                for um in use_pref_re.finditer(rhs):
+                    edges.setdefault(rel, []).append((um.group(1), _node_for(um.group(2))))
+                    roots.append((um.group(1), _node_for(um.group(2))))
+                for um in use_bare_re.finditer(rhs):
+                    edges.setdefault(rel, []).append(("", _node_for(um.group(1))))
+            else:
+                ident = rhs.strip()
+                if re.match(r"^[A-Za-z_$][\w$]*$", ident):
+                    edges.setdefault(rel, []).append(("", _node_for(ident)))
+
+        # Track direct statements: app.use('/api', routes) or router.use(ctrl)
+        for m in re.finditer(r"""([A-Za-z_$][\w$]*)\s*\.use\(\s*['"]([^'"]+)['"]\s*,\s*([A-Za-z_$][\w$]*)\s*\)""", txt):
+            owner, pref, child = m.group(1), m.group(2), m.group(3)
+            edges.setdefault(f"{rel}::{owner}", []).append((pref, _node_for(child)))
+            roots.append((pref, _node_for(child)))
+        for m in re.finditer(r"""([A-Za-z_$][\w$]*)\s*\.use\(\s*([A-Za-z_$][\w$]*)\s*\)""", txt):
+            owner, child = m.group(1), m.group(2)
+            if child in imports:
+                edges.setdefault(f"{rel}::{owner}", []).append(("", imports[child]))
+
+    # BFS from all prefixed mount roots to propagate prefixes to controller files
+    file_prefixes: dict[str, str] = {}
+    queue: list[tuple[str, str]] = list(roots)
+    visited: set[tuple[str, str]] = set()
+    while queue:
+        pref, node = queue.pop(0)
+        key = (pref, node)
+        if key in visited:
+            continue
+        visited.add(key)
+        if "::" not in node and pref:
+            file_prefixes[node] = _normalize_route_path(pref, "")
+        for child_pref, nxt in edges.get(node, []):
+            combined = _normalize_route_path(pref, child_pref)
+            queue.append((combined, nxt))
+    return file_prefixes
+
+
 def extract_api_from_ast(
     repo_path: Path,
     *,
@@ -781,7 +993,16 @@ def extract_api_from_ast(
         if parsed.language == "python":
             eps, file_models = _extract_python_file(parsed, rel_path, ast_parser, py_query, models)
         elif parsed.language in {"javascript", "typescript"} and parsed.path.suffix.lower() != ".jsx":
+            if "_express_file_prefixes" not in locals():
+                _express_file_prefixes = _resolve_express_file_prefixes(repo_path)
             eps, file_models = _extract_express_file(parsed, rel_path, ast_parser, ts_query)
+            _mount_pref = _express_file_prefixes.get(rel_path.replace("\\", "/"), "")
+            if _mount_pref:
+                for _ep in eps:
+                    if not _ep.path.startswith(_mount_pref):
+                        _ep.path = _normalize_route_path(_mount_pref, _ep.path)
+                        _m_val = _ep.method.value if hasattr(_ep.method, "value") else str(_ep.method)
+                        _ep.id = f"{_m_val}:{_ep.path}"
         elif parsed.language == "go":
             eps, file_models = _extract_go_file(parsed, rel_path, ast_parser, go_query)
         else:
