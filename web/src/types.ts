@@ -235,3 +235,41 @@ export interface RunDetail extends RunSummary {
   recent_traces: TraceRow[];
   notes: string[];
 }
+
+export interface RuntimeDetection {
+  default_driver: "compose" | "dockerfile" | "native";
+  available_drivers: ("compose" | "dockerfile" | "native")[];
+  compose_files: string[];
+  dockerfile: string | null;
+  dockerfile_port: number;
+  native_stack: string | null;
+  native_command: string | null;
+  native_port: number;
+  has_env: boolean;
+  env_example: string | null;
+}
+
+export interface RuntimeDiagnostic {
+  code: string;
+  title: string;
+  detail: string;
+  fix_id: string | null;
+  fix_label: string | null;
+}
+
+export interface RuntimeStatus {
+  workspace_id: string;
+  state: "idle" | "preparing" | "building" | "starting" | "probing" | "ready" | "stopping" | "failed";
+  driver: "compose" | "dockerfile" | "native";
+  active_command: string | null;
+  target_url: string | null;
+  ports: number[];
+  services: { name: string; state: string; ports: number[] }[];
+  error: string | null;
+  diagnostic: RuntimeDiagnostic | null;
+  started_at: string | null;
+  updated_at: string;
+  log_count: number;
+  logs?: string[];
+  detection: RuntimeDetection;
+}
