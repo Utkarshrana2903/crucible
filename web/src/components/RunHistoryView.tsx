@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Search, FileText, CheckCircle2, AlertTriangle, X, RefreshCw } from "lucide-react";
+import { Search, FileText, CheckCircle2, AlertTriangle, X, RefreshCw, Download, Database } from "lucide-react";
 import type { RunDetail, RunSummary, TraceRow, WorkspaceInfo } from "../types";
 import { api } from "../api";
 import { StatusBar } from "./TelemetryCharts";
@@ -21,6 +21,22 @@ export function RunHistoryView({
   const [traceQuery, setTraceQuery] = useState("");
   const [traces, setTraces] = useState<TraceRow[]>([]);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [ledger, setLedger] = useState<Record<string, any> | null>(null);
+  const [syncingLedger, setSyncingLedger] = useState(false);
+
+  useEffect(() => {
+    api.getBenchmarkLedger().then(setLedger).catch(() => {});
+  }, [runs.length]);
+
+  async function handleSyncLedger() {
+    setSyncingLedger(true);
+    try {
+      const res = await api.syncBenchmarkLedger();
+      setLedger(res);
+    } finally {
+      setSyncingLedger(false);
+    }
+  }
 
   const filtered = runs.filter((r) => {
     if (wsFilter && r.workspace_id !== wsFilter) return false;
@@ -73,6 +89,48 @@ export function RunHistoryView({
           <RefreshCw className="w-3.5 h-3.5" /> Refresh
         </button>
       </div>
+
+      {/* Central Benchmark Ledger Rollup */}
+      <div className="rounded-lg border border-emerald-500/20 bg-[#15181E] p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-white">
+            <Database className="w-3.5 h-3.5 text-emerald-400" />
+            Central Benchmark Ledger
+            <InfoTip text="Auto-appends every completed simulation across all workspaces into ~/.crucible/benchmark_ledger.{csv,json,md} for README tables and cross-repo reporting." />
+          </div>
+          <div className="flex flex-wrap items-center gap-4 mono-num text-xs text-slate-400">
+            <span>Repos: <span className="text-white">{ledger?.totals?.total_repos ?? "-"}</span></span>
+            <span>Runs: <span className="text-white">{ledger?.totals?.total_runs ?? "-"}</span></span>
+            <span>Actors: <span className="text-emerald-400">{(ledger?.totals?.total_actors ?? 0).toLocaleString()}</span></span>
+            <span>Requests: <span className="text-emerald-400">{(ledger?.totals?.total_requests ?? 0).toLocaleString()}</span></span>
+            <span>Stage 4 Bugs: <span className="text-amber-300">{ledger?.totals?.total_findings ?? 0}</span></span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleSyncLedger}
+            disabled={syncingLedger}
+            className="inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-[#1D212B] hover:bg-[#272C38] px-2.5 py-1.5 text-xs text-slate-200 transition cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingLedger ? "animate-spin" : ""}`} />
+            {syncingLedger ? "Syncing..." : "Sync All Runs"}
+          </button>
+          <div className="inline-flex items-center rounded-md border border-white/10 bg-[#0E1013] p-1 gap-1">
+            {(["csv", "json", "md"] as const).map((fmt) => (
+              <a
+                key={fmt}
+                href={`/api/benchmark-ledger/export?format=${fmt}`}
+                download
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs mono-num uppercase text-slate-200 hover:bg-[#272C38] transition"
+              >
+                <Download className="w-3 h-3 text-emerald-400" />
+                {fmt}
+              </a>
+            ))}
+          </div>
+        </div>
+      </div>
+
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[220px] max-w-sm">
