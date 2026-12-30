@@ -2,9 +2,9 @@
 
 **Automated API discovery, stateful multi-role simulation, and verifiable audit reporting for backend systems.**
 
-![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![uv](https://img.shields.io/badge/uv-managed-5A4FCF) ![Tests](https://img.shields.io/badge/pytest-90%20passed-brightgreen) ![Benchmarks](https://img.shields.io/badge/verified-3,069%20actors%20%7C%2030,660%20reqs-orange)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![uv](https://img.shields.io/badge/uv-managed-5A4FCF) ![Tests](https://img.shields.io/badge/tests-pytest-brightgreen) ![Benchmarks](https://img.shields.io/badge/verified-28,169%20actors%20%7C%20426,619%20reqs-orange)
 
-[How It Works](#how-it-works) | [Proven at Scale](#proven-at-scale) | [Quickstart](#quickstart) | [Multi-Role Workflows](#multi-role-workflows) | [Artifacts](#artifacts--verification)
+[How It Works](#how-it-works) | [Proven at Scale](#proven-at-scale) | [Web Control Plane](#web-control-plane) | [Quickstart](#quickstart) | [Multi-Role Workflows](#multi-role-workflows) | [Artifacts](#artifacts--verification)
 
 ---
 
@@ -14,8 +14,8 @@ Traditional load testers replay static HTTP scripts against isolated endpoints. 
 
 Point Crucible at any backend repository and live URL to:
 
-- **Map your API automatically** from OpenAPI specs and Tree-sitter AST analysis.
-- **Simulate realistic multi-role worlds** where customers, merchants, and workers hand off live domain events over a partitioned event bus.
+- **Map your API automatically** from OpenAPI specs and Tree-sitter AST analysis across Python, TypeScript/JS, Go, and Java.
+- **Simulate realistic single- and multi-role worlds** where actors chain created resource IDs and hand off live domain events over a partitioned `WorldBus`.
 - **Catch bugs and prove every number** with minimal `curl`/`pytest` reproducers and SHA-256-verified audit PDFs.
 
 ---
@@ -24,16 +24,15 @@ Point Crucible at any backend repository and live URL to:
 
 ```mermaid
 flowchart LR
-    A[1. Discover] --> B[2. Compile]
-    A --> C[3. Simulate]
-    B --> C
+    A[1. Discover] --> B[2. Roles & Workflows]
+    B --> C[3. Simulate]
     C --> D[4. Verify & Reproducers]
-    C --> E[5. Audit PDFs]
+    C --> E[5. Audit PDFs & Ledger]
 ```
 
-1. **Discover (`crucible discover`)** -- Extracts routes, auth schemes, and resource dependencies into `.crucible/api_graph.json`.
-2. **Compile (`crucible compile`)** -- Generates deterministic k6/Locust load scripts, personas, and chaos missions.
-3. **Simulate (`crucible simulate`)** -- Runs high-scale single-role or multi-role actor swarms using `WaveSimulationScheduler` and `WorldBus`.
+1. **Discover (`crucible discover`)** -- Extracts routes, auth schemes, schemas, and resource dependencies into `.crucible/api_graph.json`.
+2. **Roles & Workflows (`crucible ui` / `crucible compile`)** -- Infers roles and CRUD/multi-role journeys into `.crucible/roles.yaml` and `.crucible/workflows.yaml`, with a 5-agent dry run before scaling.
+3. **Simulate (`crucible simulate`)** -- Runs high-scale actor swarms (up to 9,000+ concurrent identities) via `WaveSimulationScheduler` and `WorldBus`.
 4. **Verify (`crucible verify`)** -- Flags 5xx errors, auth leaks, latency spikes, schema drift, and invariant breaks, exporting minimal `curl` and `pytest` reproducers.
 5. **Audit (`crucible report`)** -- Produces Grouped Reports and paginated Full Audit Dossiers backed by an embedded, SHA-256-checked JSON ledger.
 
@@ -41,7 +40,24 @@ flowchart LR
 
 ## Proven at Scale
 
-Verified across **3 distinct backend architectures** (3,069 simulated accounts, 30,660 HTTP requests, 13,094 audited actions). Every run passed **12/12 canonical reconciliation checks** and **17/17 PDF integrity checks**.
+Verified across **7 backend repositories** spanning Python, TypeScript, Go, and Java (**28,169 actors** and **426,619 HTTP requests** across the flagship runs below; **35 runs / 49,989 actors / 595,469 requests** recorded in the benchmark ledger).
+
+### Third-Party Open-Source Benchmark Suite (Protocol v1.0)
+
+External repositories benchmarked co-located on a single 12-core Windows host (`llm_ratio = 0.0`, deterministic seed `42`). Assisted runs disclose manual workflow or auth adjustments alongside Zero-Touch discovery findings.
+
+| Target Repository | Stack & Group | Tier | Scale (Run ID) | HTTP 2xx | Throughput · p50 / p95 | Stage 4 |
+| :--- | :--- | :--- | :--- | ---: | :--- | :--- |
+| **node-express-realworld** `@30b68e1e` | TypeScript / Express / Postgres · Group A | Assisted | 9,000 actors / 165,209 reqs (`sim_20261230_131242`) | 165,208 (99.99%) | 42.14 req/s · 456 / 4,325 ms | 3 findings (0 crit, 1 high) |
+| **go-gin-realworld** `@de2be2ab` | Go / Gin / SQLite · Group A | Assisted | 9,000 actors / 138,627 reqs (`sim_20261230_184402`) | 138,608 (99.99%) | 47.21 req/s · 158 / 2,905 ms | PASSED (1 med) |
+| **fastapi-template** | Python / FastAPI / Postgres · Pre-v1.0 | Assisted | 7,000 actors / 91,523 reqs (`sim_20261229_113532`) | 91,521 (99.99%) | 45.71 req/s · 566 / 2,808 ms | 4 findings (0 crit, 2 high) |
+| **spring-petclinic-rest** `@04e7c085` | Java 21 / Spring Boot / H2 · Group B | Assisted (`No-Auth`) | 100 actors / 600 reqs (`sim_20261230_220937`)* | 600 (100%) | 46.26 req/s · 173 / 760 ms | PASSED (0 findings) |
+
+*\*Assisted `/api/owners` CRUD + `DELETE` baseline in `No-Auth / Public` H2 mode; 5,000-actor × 3-round scale run (`sim_20261230_221042`) in progress.*
+
+### Internal Multi-Role & Stateful Applications
+
+Every run passed **12/12 canonical reconciliation checks** and **17/17 PDF integrity checks**.
 
 | Target App | Workload | Scale | Workflows | Verification & PDFs |
 | :--- | :--- | :--- | :--- | :--- |
@@ -61,7 +77,22 @@ A full end-to-end food delivery simulation with **1,000 dynamic customers**, **9
 | **Ledger Reconciliation** | Realized GMV of INR 1,388,120.62 (INR 1,323,670 merchant + INR 64,450.62 rider) matched the Admin Dashboard 1:1 |
 | **Findings Caught** | Stage 4 PASSED -- 0 critical, 0 high, 3 medium latency spikes (`/auth/register`, `/auth/login`, `/orders`), 6 reproducers |
 
-See [**`docs/BENCHMARKS.md`**](docs/BENCHMARKS.md) for latency breakdowns, action tallies, and machine-readable JSON summaries across all three apps.
+See [**`docs/BENCHMARKS.md`**](docs/BENCHMARKS.md) for latency breakdowns, action tallies, and machine-readable JSON summaries.
+
+---
+
+## Web Control Plane
+
+Run the full discovery-to-audit loop in the browser without memorizing CLI flags:
+
+```bash
+uv run crucible ui
+```
+
+- **Workspaces & Runtime Intake:** Open a local repo or clone a GitHub URL, probe live endpoints, and boot Docker Compose / Dockerfile / native targets.
+- **Discovery & Auth Studio:** Inspect discovered routes, auth schemes, and schemas; configure role overrides or `No-Auth / Public` mode and run a 1-agent auth check.
+- **Workflow & WorldBus Builder:** Edit single- or multi-role steps, wire partitioned events, and validate with a **5-Agent Dry Run** before scaling.
+- **Mission Control & Benchmark Ledger:** Stream live RPS, p50/p95 latency, status counts, Stage 4 findings, PDF audit validation, and cross-repo CSV/JSON ledger exports.
 
 ---
 
@@ -76,7 +107,7 @@ uv sync
 cp .env.example .env
 ```
 
-### Standard 4-Step Pipeline
+### Standard CLI Pipeline
 
 ```bash
 uv run crucible discover --repo /path/to/backend
@@ -177,7 +208,7 @@ Every run writes self-contained evidence to `<target-repo>/.crucible/runs/<run_i
 ## Project Layout & Tests
 
 ```bash
-uv run pytest -q   # 90 tests passing
+uv run pytest -q
 ```
 
 <details>
@@ -185,20 +216,23 @@ uv run pytest -q   # 90 tests passing
 
 ```text
 crucible/
-|-- docs/                  # Cross-app benchmarks & JSON summaries
+|-- crucible-benchmark-suite/  # Protocol v1.0 manifests, registry & ground truth
+|-- docs/                      # Cross-app benchmarks & JSON summaries
 |-- src/crucible/
-|   |-- ast_core/
-|   |-- compiler/          # Deterministic k6/Locust script & persona compiler
-|   |-- core/              # API graph schema, settings, and shared runtime types
-|   |-- discovery/         # OpenAPI fast-path, Tree-sitter AST parser, edge synthesis
-|   |-- engine/
-|   |-- reporting/         # Canonical report model, paginated PDFs, SHA-256 gate
-|   |-- sim/               # WorldBus, PopulationFactory, WorkflowEngine, WaveScheduler
-|   |-- verifier/          # Universal checks, invariant runner, minimal reproducers
-|   |-- cli.py             # Typer CLI entrypoint
+|   |-- ast_core/              # Tree-sitter parsers & gitignore-aware walker
+|   |-- compiler/              # Deterministic k6/Locust script & persona compiler
+|   |-- core/                  # API graph schema, settings & shared runtime types
+|   |-- discovery/             # OpenAPI fast-path, Tree-sitter AST parser, edge synthesis
+|   |-- engine/                # HTTP toolkit, redirect/auth handling & trace writer
+|   |-- reporting/             # Canonical report model, paginated PDFs, SHA-256 gate
+|   |-- sim/                   # WorldBus, PopulationFactory, WorkflowEngine, WaveScheduler
+|   |-- verifier/              # Universal checks, invariant runner, minimal reproducers
+|   |-- web/                   # FastAPI backend + React Web Control Plane (`crucible ui`)
+|   |-- benchmark.py           # Protocol v1.0 benchmark CLI
+|   |-- cli.py                 # Typer CLI entrypoint
 |   \-- config.py
-|-- templates/             # Jinja templates for load scripts & reproducers
-|-- tests/                 # Pytest suite (90 tests)
+|-- templates/                 # Jinja templates for load scripts & reproducers
+|-- tests/                     # Pytest suite
 \-- pyproject.toml
 ```
 
@@ -206,5 +240,5 @@ crucible/
 
 ## Roadmap
 
-- **Crucible Web Control Plane (`crucible ui`):** Local FastAPI + dark-mode React UI to launch simulations, watch live `WorldBus` telemetry, inspect Stage 4 findings, and query audit PDFs in the browser.
-- **Expanded Multi-Role Regression Suite:** Dedicated automated tests for partitioned `WorldBus` routing, FIFO round-robin consumer pooling, and skipped-branch accounting.
+- **Protocol v1.0 10-Repository Suite (Remaining 7 Targets):** ASP.NET Core RealWorld (completing Group A), OWASP Juice Shop, JHipster Sample App, OWASP crAPI, Spring PetClinic Microservices, Mattermost, and Saleor.
+- **GraphQL Discovery & Execution Adapter (Group C):** Native GraphQL introspection and query/mutation workflow support for Saleor and other GraphQL-first backends.
