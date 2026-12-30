@@ -1,0 +1,128 @@
+﻿{
+  "protocol_version": "1.0",
+  "targets": [
+    {
+      "order": 1,
+      "slug": "node-express-realworld",
+      "name": "Node Express RealWorld",
+      "group": "group_a_common_api",
+      "repo_url": "https://github.com/gothinkster/node-express-realworld-example-app",
+      "language": "typescript",
+      "framework": "express",
+      "database": "postgresql",
+      "auth": "jwt_token_header",
+      "flagship_10000x3": true
+    },
+    {
+      "order": 2,
+      "slug": "go-gin-realworld",
+      "name": "Go Gin RealWorld",
+      "group": "group_a_common_api",
+      "repo_url": "https://github.com/gothinkster/golang-gin-realworld-example-app",
+      "language": "go",
+      "framework": "gin",
+      "database": "sqlite",
+      "auth": "jwt_token_header",
+      "flagship_10000x3": true
+    },
+    {
+      "order": 3,
+      "slug": "spring-petclinic-rest",
+      "name": "Spring PetClinic REST",
+      "group": "group_b_complexity",
+      "repo_url": "https://github.com/spring-petclinic/spring-petclinic-rest",
+      "language": "java",
+      "framework": "spring",
+      "database": "postgresql",
+      "auth": "http_basic_rbac",
+      "flagship_10000x3": false
+    },
+    {
+      "order": 4,
+      "slug": "aspnetcore-realworld",
+      "name": "ASP.NET Core RealWorld",
+      "group": "group_a_common_api",
+      "repo_url": "https://github.com/realworld-apps/aspnetcore-realworld-example-app",
+      "language": "csharp",
+      "framework": "aspnetcore",
+      "database": "sqlite",
+      "auth": "jwt_token_header",
+      "flagship_10000x3": true
+    },
+    {
+      "order": 5,
+      "slug": "jhipster-sample-app",
+      "name": "JHipster Sample Application",
+      "group": "group_b_complexity",
+      "repo_url": "https://github.com/jhipster/jhipster-sample-app",
+      "language": "java",
+      "framework": "spring",
+      "database": "postgresql",
+      "auth": "jwt_bearer",
+      "flagship_10000x3": false
+    },
+    {
+      "order": 6,
+      "slug": "owasp-juice-shop",
+      "name": "OWASP Juice Shop",
+      "group": "group_b_complexity",
+      "repo_url": "https://github.com/juice-shop/juice-shop",
+      "language": "typescript",
+      "framework": "express",
+      "database": "sqlite",
+      "auth": "jwt_bearer",
+      "intentionally_vulnerable": true,
+      "flagship_10000x3": false
+    },
+    {
+      "order": 7,
+      "slug": "owasp-crapi",
+      "name": "OWASP crAPI",
+      "group": "group_b_complexity",
+      "repo_url": "https://github.com/OWASP/crAPI",
+      "language": "polyglot",
+      "framework": "microservices",
+      "database": "postgresql+mongodb",
+      "auth": "jwt_bearer",
+      "intentionally_vulnerable": true,
+      "flagship_10000x3": false
+    },
+    {
+      "order": 8,
+      "slug": "spring-petclinic-microservices",
+      "name": "Spring PetClinic Microservices",
+      "group": "group_b_complexity",
+      "repo_url": "https://github.com/spring-petclinic/spring-petclinic-microservices",
+      "language": "java",
+      "framework": "spring-cloud",
+      "database": "postgresql",
+      "auth": "none_or_gateway",
+      "flagship_10000x3": false
+    },
+    {
+      "order": 9,
+      "slug": "mattermost",
+      "name": "Mattermost",
+      "group": "group_b_complexity",
+      "repo_url": "https://github.com/mattermost/mattermost",
+      "language": "go",
+      "framework": "mattermost",
+      "database": "postgresql",
+      "auth": "jwt_bearer",
+      "flagship_10000x3": true
+    },
+    {
+      "order": 10,
+      "slug": "saleor",
+      "name": "Saleor",
+      "group": "group_c_protocol",
+      "repo_url": "https://github.com/saleor/saleor",
+      "platform_repo_url": "https://github.com/saleor/saleor-platform",
+      "language": "python",
+      "framework": "django-graphql",
+      "database": "postgresql+redis",
+      "auth": "jwt_bearer",
+      "flagship_10000x3": false
+    }
+  ]
+}
