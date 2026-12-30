@@ -233,6 +233,11 @@ class RunManager:
             job.drain_new_traces()
             job.collector.snapshot(append_point=True)
             job.status = "completed"
+            try:
+                from crucible.web.benchmark_ledger import record_run_to_ledger_sync
+                record_run_to_ledger_sync(job.run_id)
+            except Exception:
+                pass
             job.finished_at = datetime.now().isoformat(timespec="seconds")
 
             # Hydrate authoritative final metrics from disk + SimRunResult
