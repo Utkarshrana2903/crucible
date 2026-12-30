@@ -338,8 +338,15 @@ class CrucibleHTTPToolkit:
             "headers": resolved_headers,
             "params": resolved_query or None,
             "timeout": self.timeout_seconds,
+            "follow_redirects": True,
         }
-        if isinstance(resolved_body, (dict, list)):
+        content_type_val = next(
+            (str(v).lower() for k, v in resolved_headers.items() if k.lower() == "content-type"),
+            "",
+        )
+        if isinstance(resolved_body, dict) and "application/x-www-form-urlencoded" in content_type_val:
+            request_kwargs["data"] = resolved_body
+        elif isinstance(resolved_body, (dict, list)):
             request_kwargs["json"] = resolved_body
         elif isinstance(resolved_body, (str, bytes)):
             request_kwargs["content"] = resolved_body
