@@ -394,15 +394,15 @@ async def test_role_auth(
         steps.append({
             "step": "register_actor",
             "ok": bool(reg_ok),
-            "detail": f"register_endpoint={getattr(role_def, 'register_endpoint_id', None)}",
+            "detail": f"register_endpoint={getattr(role_def, 'register_endpoint_id', None)}" + (f" | {getattr(session.record, 'error', None) or getattr(session.record, 'failure_reason', '')}" if (getattr(session.record, 'error', None) or getattr(session.record, 'failure_reason', None)) else ""),
         })
 
         auth_ok = await factory.authenticate_actor(session, always_login=True, verify_profile=False)
-        token_present = bool(getattr(session, "token", None) or getattr(session, "access_token", None) or getattr(session.record, "session_state", {}))
+        token_present = bool(session.memory.get_var("auth_token") or getattr(session, "token", None) or getattr(session, "access_token", None))
         steps.append({
             "step": "authenticate_actor",
             "ok": bool(auth_ok),
-            "detail": f"login_endpoint={getattr(role_def, 'login_endpoint_id', None)} | status={getattr(session.record, 'status', None)}",
+            "detail": f"login_endpoint={getattr(role_def, 'login_endpoint_id', None)} | status={getattr(session.record, 'status', None)}" + (f" | {getattr(session.record, 'error', None) or getattr(session.record, 'failure_reason', '')}" if (getattr(session.record, 'error', None) or getattr(session.record, 'failure_reason', None)) else ""),
         })
 
         profile_data = None
