@@ -21,6 +21,7 @@ from crucible.engine.http_tools import AsyncTraceWriter, CrucibleHTTPToolkit
 from crucible.engine.load_runner import parse_duration_seconds
 from crucible.sim.intelligence import IntelligenceStats, SimIntelligenceSidecar
 from crucible.sim.policy import BehavioralPolicyEngine
+from crucible.sim.resources import ResourceSampler
 from crucible.sim.population import (
     ActorSession,
     PopulationFactory,
@@ -795,8 +796,11 @@ async def run_simulation_pipeline(
     workflow_results: list[WorkflowExecutionResult] = []
     cleanup_summary: dict[str, Any] = {}
     scheduler: WaveSimulationScheduler | None = None
+    resource_sampler = ResourceSampler(run_dir / "resource_metrics.csv", interval_seconds=2.0)
+    phase_timings: dict[str, Any] = {}
 
     try:
+        await resource_sampler.start()
         toolkit = RateLimitedHTTPToolkit(
             run_id=effective_run_id,
             base_url=target_url,
@@ -815,12 +819,20 @@ async def run_simulation_pipeline(
         )
 
         # Phase 1: Provision isolated multi-role population (rate- and concurrency-bounded)
+        resource_sampler.set_phase("provisioning")
+        _t_p1 = time.monotonic()
+        phase_timings["provisioning_started_at"] = datetime.now(UTC).isoformat()
         sessions = await factory.provision_population(
             effective_role_counts,
             concurrency=concurrency,
             verify_profile=verify_profiles,
             manifest_path=manifest_path,
         )
+
+        phase_timings["provisioning_duration_s"] = round(time.monotonic() - _t_p1, 3)
+        phase_timings["workload_started_at"] = datetime.now(UTC).isoformat()
+        resource_sampler.set_phase("workload")
+        _t_p2 = time.monotonic()
 
         # Phase 2: Execute declarative single/multi-role workflows in controlled waves
         wf_engine = WorkflowEngine(
@@ -830,6 +842,7 @@ async def run_simulation_pipeline(
             policy=policy,
             world_bus=world_bus,
             intelligence=intelligence,
+            reauth_callback=factory.reauthenticate_actor,
         )
         scheduler = WaveSimulationScheduler(
             workflow_engine=wf_engine,
@@ -840,6 +853,11 @@ async def run_simulation_pipeline(
         )
         workflow_results = await scheduler.execute_workflows(selected_workflows, sessions)
         notes.extend(scheduler.notes)
+
+        phase_timings["workload_duration_s"] = round(time.monotonic() - _t_p2, 3)
+        phase_timings["cleanup_started_at"] = datetime.now(UTC).isoformat()
+        resource_sampler.set_phase("cleanup")
+        _t_p3 = time.monotonic()
 
         # Phase 3: Close WorldBus & retire population via supported API mechanisms
         await world_bus.close()
@@ -852,7 +870,16 @@ async def run_simulation_pipeline(
             concurrency=concurrency,
             manifest_path=manifest_path,
         )
+        phase_timings["cleanup_duration_s"] = round(time.monotonic() - _t_p3, 3)
     finally:
+        await resource_sampler.stop_and_flush()
+        try:
+            import json as _json
+            (run_dir / "phase_timings.json").write_text(
+                _json.dumps(phase_timings, indent=2), encoding="utf-8"
+            )
+        except Exception:
+            pass
         if owns_client:
             await client.aclose()
 
@@ -889,8 +916,8 @@ async def run_simulation_pipeline(
         status_counts={str(k): v for k, v in sorted(toolkit.status_counts.items())},
         network_errors=toolkit.network_errors,
         workflows_started=len(workflow_results),
-        workflows_completed=sum(1 for r in workflow_results if r.succeeded),
-        workflows_failed=sum(1 for r in workflow_results if not r.succeeded),
+        workflows_completed=sum(1 for r in workflow_results if r.succeeded and not r.abandoned),
+        workflows_failed=sum(1 for r in workflow_results if not r.succeeded and not r.abandoned),
         workflows_abandoned=sum(1 for r in workflow_results if r.abandoned),
         action_total=action_total,
         action_failed=action_failed,
