@@ -27,6 +27,7 @@ class HTTPTraceEvent(BaseModel):
     request_body: Any = None
 
     # Response details
+    healed_from_status: int | None = None
     status_code: int | None = None
     response_headers: dict[str, str] = Field(default_factory=dict)
     response_body: Any = None

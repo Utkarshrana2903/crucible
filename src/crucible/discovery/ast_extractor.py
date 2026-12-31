@@ -853,6 +853,114 @@ def _extract_go_file(
 
 
 
+
+
+
+def _resolve_go_gin_func_prefixes(repo_path: Path) -> dict[str, list[tuple[int, int, str]]]:
+    """Map rel_go_file -> list of (start_line, end_line, prefix) for funcs receiving a *gin.RouterGroup."""
+    go_files: dict[str, str] = {}
+    repo_path = Path(repo_path)
+    for fp in repo_path.rglob("*.go"):
+        rel_obj = fp.relative_to(repo_path)
+        if fp.name.endswith("_test.go") or any(part.startswith(".") or part in {"vendor", "node_modules", "testdata"} for part in rel_obj.parts):
+            continue
+        rel = rel_obj.as_posix()
+        try:
+            go_files[rel] = fp.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            continue
+
+    func_re = re.compile(
+        r'func\s+([A-Za-z_][\w]*)\s*\(\s*[A-Za-z_][\w]*\s+\*?gin\.RouterGroup\s*\)'
+    )
+    pkg_re = re.compile(r'^\s*package\s+([A-Za-z_][\w]*)', re.MULTILINE)
+
+    func_defs: dict[tuple[str, str], list[tuple[str, int, int]]] = {}
+    func_defs_by_name: dict[str, list[tuple[str, int, int]]] = {}
+
+    for rel, txt in go_files.items():
+        pm = pkg_re.search(txt)
+        pkg = pm.group(1) if pm else ""
+        for m in func_re.finditer(txt):
+            fn_name = m.group(1)
+            brace_open = txt.find("{", m.end())
+            if brace_open == -1:
+                continue
+            depth = 0
+            end_pos = len(txt)
+            for idx in range(brace_open, len(txt)):
+                ch = txt[idx]
+                if ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        end_pos = idx
+                        break
+            s_line = txt.count("\n", 0, m.start()) + 1
+            e_line = txt.count("\n", 0, end_pos) + 1
+            func_defs.setdefault((pkg, fn_name), []).append((rel, s_line, e_line))
+            func_defs_by_name.setdefault(fn_name, []).append((rel, s_line, e_line))
+
+    group_assign_re = re.compile(
+        r'([A-Za-z_][\w]*)\s*:=\s*([A-Za-z_][\w]*)\.Group\(\s*[`"]([^`"]+)[`"]\s*\)'
+    )
+    call_group_re = re.compile(
+        r'(?:([A-Za-z_][\w]*)\.)?([A-Za-z_][\w]*)\(\s*([A-Za-z_][\w]*)\.Group\(\s*[`"]([^`"]+)[`"]\s*\)\s*\)'
+    )
+    call_var_re = re.compile(
+        r'(?:([A-Za-z_][\w]*)\.)?([A-Za-z_][\w]*)\(\s*([A-Za-z_][\w]*)\s*\)'
+    )
+
+    file_ranges: dict[str, list[tuple[int, int, str]]] = {}
+
+    def _add(pkg_call: str | None, fn_name: str, pref: str) -> None:
+        targets = func_defs.get((pkg_call or "", fn_name)) or func_defs_by_name.get(fn_name) or []
+        for target_rel, s_line, e_line in targets:
+            entry = (s_line, e_line, pref)
+            lst = file_ranges.setdefault(target_rel, [])
+            if entry not in lst:
+                lst.append(entry)
+
+    for _rel, txt in go_files.items():
+        var_prefixes: dict[str, str] = {"r": "", "router": ""}
+        for m in group_assign_re.finditer(txt):
+            child_var, parent_var, seg = m.group(1), m.group(2), m.group(3)
+            var_prefixes[child_var] = _normalize_route_path(var_prefixes.get(parent_var, ""), seg)
+
+        for m in call_group_re.finditer(txt):
+            pkg_call, fn_name, parent_var, seg = m.group(1), m.group(2), m.group(3), m.group(4)
+            full_pref = _normalize_route_path(var_prefixes.get(parent_var, ""), seg)
+            _add(pkg_call, fn_name, full_pref)
+
+        for m in call_var_re.finditer(txt):
+            pkg_call, fn_name, arg_var = m.group(1), m.group(2), m.group(3)
+            if arg_var in var_prefixes and var_prefixes[arg_var]:
+                _add(pkg_call, fn_name, var_prefixes[arg_var])
+
+    return file_ranges
+
+
+def _endpoint_line_number(ep: EndpointNode) -> int | None:
+    prov = getattr(ep, "provenance", None)
+    prov_items = prov if isinstance(prov, (list, tuple)) else ([prov] if prov is not None else [])
+    for item in prov_items:
+        if isinstance(item, dict):
+            for attr in ("line_start", "start_line", "line", "line_number"):
+                val = item.get(attr)
+                if isinstance(val, int) and val > 0:
+                    return val
+        else:
+            for attr in ("line_start", "start_line", "line", "line_number"):
+                val = getattr(item, attr, None)
+                if isinstance(val, int) and val > 0:
+                    return val
+    for attr in ("line_start", "start_line", "line_number", "source_line", "line"):
+        val = getattr(ep, attr, None)
+        if isinstance(val, int) and val > 0:
+            return val
+    return None
+
 def _resolve_express_file_prefixes(repo_path: Path) -> dict[str, str]:
     """Propagate Express cross-file Router().use('/api', subRouter) mount prefixes."""
     js_exts = (".ts", ".js", ".mts", ".mjs", ".cjs")
@@ -1004,7 +1112,26 @@ def extract_api_from_ast(
                         _m_val = _ep.method.value if hasattr(_ep.method, "value") else str(_ep.method)
                         _ep.id = f"{_m_val}:{_ep.path}"
         elif parsed.language == "go":
+            if Path(rel_path).name.endswith("_test.go"):
+                continue
+            if "_go_gin_func_prefixes" not in locals():
+                _go_gin_func_prefixes = _resolve_go_gin_func_prefixes(repo_path)
             eps, file_models = _extract_go_file(parsed, rel_path, ast_parser, go_query)
+            _ranges = _go_gin_func_prefixes.get(Path(rel_path).as_posix(), [])
+            if _ranges:
+                expanded_eps: list[EndpointNode] = []
+                for _ep in eps:
+                    _ln = _endpoint_line_number(_ep)
+                    _matched = [pref for s_l, e_l, pref in _ranges if _ln is not None and s_l <= _ln <= e_l]
+                    if not _matched:
+                        _matched = list(dict.fromkeys(pref for _, _, pref in _ranges))
+                    for _gp in _matched:
+                        cloned = _ep.model_copy(deep=True)
+                        cloned.path = _normalize_route_path(_gp, _ep.path)
+                        _m_val = cloned.method.value if hasattr(cloned.method, "value") else str(cloned.method)
+                        cloned.id = f"{_m_val}:{cloned.path}"
+                        expanded_eps.append(cloned)
+                eps = expanded_eps
         else:
             continue
 

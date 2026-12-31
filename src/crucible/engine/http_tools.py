@@ -229,6 +229,67 @@ class AsyncTraceWriter:
 
 
 
+
+def _infer_envelope_key_from_path(path: str) -> str | None:
+    """Infer a singular JSON envelope key from a REST path (e.g. /api/users/login -> user)."""
+    skip = {"api", "v1", "v2", "v3", "login", "register", "signup", "signin", "auth", "logout", "me", "feed"}
+    parts = [p.strip().lower() for p in path.split("/") if p.strip() and not (p.startswith("{") and p.endswith("}"))]
+    for seg in reversed(parts):
+        if seg in skip:
+            continue
+        if seg.endswith("ies") and len(seg) > 4:
+            return seg[:-3] + "y"
+        if seg.endswith("s") and len(seg) > 2 and not seg.endswith("ss"):
+            return seg[:-1]
+        return seg
+    return None
+
+
+def _extract_missing_field_hints(resp_json: Any) -> list[str]:
+    """Extract missing/invalid field names from common 400/422 validation error payloads."""
+    fields: list[str] = []
+    if not isinstance(resp_json, dict):
+        return fields
+    _non_field_keys = {
+        "database", "db", "sql", "server", "system", "internal", "error", "errors",
+        "message", "detail", "details", "base", "non_field_errors", "auth", "token",
+        "permission", "permissions", "rate_limit", "timeout", "lock",
+    }
+    errs = resp_json.get("errors")
+    if isinstance(errs, dict):
+        for k in errs.keys():
+            ks = str(k).strip()
+            if ks and " " not in ks and ks.isidentifier() and ks.lower() not in _non_field_keys:
+                fields.append(ks)
+    detail = resp_json.get("detail")
+    if isinstance(detail, list):
+        for item in detail:
+            if isinstance(item, dict):
+                loc = item.get("loc")
+                if isinstance(loc, list) and len(loc) >= 2:
+                    cand = str(loc[-1]).strip()
+                    if cand and cand.isidentifier():
+                        fields.append(cand)
+    return list(dict.fromkeys(fields))
+
+
+def _default_value_for_field(field_name: str, step_index: int) -> Any:
+    low = field_name.lower()
+    if "email" in low:
+        return f"crucible_{step_index}@example.com"
+    if "tag" in low and ("list" in low or low.endswith("s")):
+        return ["crucible", "test"]
+    if "title" in low or "name" in low:
+        return f"Crucible Entry {step_index}"
+    if "desc" in low or "summary" in low:
+        return f"Crucible automated test description {step_index}"
+    if "body" in low or "content" in low or "text" in low or "comment" in low or "bio" in low:
+        return f"Crucible automated verification body content {step_index}."
+    if low.endswith("_id") or low == "id":
+        return step_index + 1
+    return f"crucible_val_{step_index}"
+
+
 class CrucibleHTTPToolkit:
     """Generic traced async HTTP executor shared by deterministic and LLM chaos agents."""
 
@@ -249,6 +310,17 @@ class CrucibleHTTPToolkit:
 
     def make_idempotency_key(self, agent_id: str, step_index: int) -> str:
         return f"crucible-{self.run_id}-{agent_id}-{step_index}-{uuid4().hex[:8]}"
+
+    # --- login-user-envelope-retry ---
+    @staticmethod
+    def _maybe_wrap_user_login_body(path: str, body: object) -> dict | None:
+        if not isinstance(body, dict) or 'user' in body:
+            return None
+        if 'login' not in path.lower() and 'auth' not in path.lower():
+            return None
+        if {'email', 'password'} <= set(body.keys()):
+            return {'user': dict(body)}
+        return None
 
     async def execute_request(
         self,
@@ -326,11 +398,35 @@ class CrucibleHTTPToolkit:
         if not skip_auto_auth and auth_scheme != AuthSchemeType.NONE and memory.has_var("auth_token"):
             token_val = str(memory.get_var("auth_token"))
             if auth_scheme == AuthSchemeType.BEARER_JWT and "authorization" not in lower_headers:
-                resolved_headers["Authorization"] = f"Bearer {token_val}"
+                _auth_prefix = str(memory.get_var("auth_header_prefix") or getattr(self, "_learned_auth_prefix", None) or "Bearer")
+                resolved_headers["Authorization"] = f"{_auth_prefix} {token_val}"
             elif auth_scheme == AuthSchemeType.BASIC and "authorization" not in lower_headers:
                 resolved_headers["Authorization"] = f"Basic {token_val}"
             elif auth_scheme == AuthSchemeType.API_KEY_HEADER and "x-api-key" not in lower_headers:
                 resolved_headers["X-API-Key"] = token_val
+
+        _ep_key = endpoint_id or f"{method.value}:{path}"
+        if not skip_auto_auth and not is_auth_step and memory.has_var("auth_token"):
+            if _ep_key in getattr(self, "_auth_required_endpoints", set()) and "authorization" not in lower_headers:
+                _tok_c = str(memory.get_var("auth_token"))
+                _pref_c = str(memory.get_var("auth_header_prefix") or getattr(self, "_learned_auth_prefix", None) or "Bearer")
+                resolved_headers["Authorization"] = f"{_pref_c} {_tok_c}"
+                lower_headers.add("authorization")
+
+        if _ep_key in getattr(self, "_trailing_slash_endpoints", set()) and "?" not in url and not url.endswith("/"):
+            url = url + "/"
+
+        if isinstance(resolved_body, dict) and method in {HTTPMethod.POST, HTTPMethod.PUT, HTTPMethod.PATCH}:
+            _cached_env = getattr(self, "_learned_envelopes", {}).get(_ep_key)
+            _cached_defs = getattr(self, "_learned_defaults", {}).get(_ep_key)
+            if _cached_env and _cached_env not in resolved_body:
+                _inner = dict(_cached_defs or {})
+                _inner.update(resolved_body)
+                resolved_body = {_cached_env: _inner}
+            elif _cached_defs and not _cached_env:
+                _flat = dict(_cached_defs)
+                _flat.update(resolved_body)
+                resolved_body = _flat
 
         request_kwargs: dict[str, Any] = {
             "method": method.value,
@@ -352,6 +448,7 @@ class CrucibleHTTPToolkit:
             request_kwargs["content"] = resolved_body
 
         status_code: int | None = None
+        _healed_from_status: int | None = None
         response_headers: dict[str, str] = {}
         response_body: Any = None
         error_msg: str | None = None
@@ -359,6 +456,143 @@ class CrucibleHTTPToolkit:
         start = time.perf_counter()
         try:
             resp = await self.client.request(**request_kwargs)
+
+            # 1) 404 trailing-slash self-healing (e.g. Gin/Django routes mounted with '/')
+            if resp.status_code == 404 and "?" not in url and not url.endswith("/"):
+                _slash_kwargs = dict(request_kwargs)
+                _slash_kwargs["url"] = url + "/"
+                _slash_resp = await self.client.request(**_slash_kwargs)
+                if 200 <= _slash_resp.status_code < 400:
+                    resp = _slash_resp
+                    url = _slash_kwargs["url"]
+                    request_kwargs = _slash_kwargs
+                    if not hasattr(self, "_trailing_slash_endpoints"):
+                        self._trailing_slash_endpoints = set()
+                    self._trailing_slash_endpoints.add(_ep_key)
+
+            # 2) 401 auth-header self-healing (Bearer <-> Token and missing AST auth tags)
+            if resp.status_code == 401 and not skip_auto_auth and not is_auth_step and memory.has_var("auth_token"):
+                _tok = str(memory.get_var("auth_token"))
+                _cur_auth = str(resolved_headers.get("Authorization") or "")
+                _candidates = (
+                    ["Token"]
+                    if _cur_auth.lower().startswith("bearer ")
+                    else (["Bearer"] if _cur_auth.lower().startswith("token ") else ["Bearer", "Token"])
+                )
+                for _cand_prefix in _candidates:
+                    _retry_headers = dict(resolved_headers)
+                    _retry_headers["Authorization"] = f"{_cand_prefix} {_tok}"
+                    _retry_kwargs = dict(request_kwargs)
+                    _retry_kwargs["headers"] = _retry_headers
+                    _retry_resp = await self.client.request(**_retry_kwargs)
+                    if _retry_resp.status_code != 401:
+                        resp = _retry_resp
+                        resolved_headers = _retry_headers
+                        request_kwargs = _retry_kwargs
+                        memory.set_var("auth_header_prefix", _cand_prefix)
+                        self._learned_auth_prefix = _cand_prefix
+                        if not hasattr(self, "_auth_required_endpoints"):
+                            self._auth_required_endpoints = set()
+                        self._auth_required_endpoints.add(_ep_key)
+                        break
+
+            # 3) 400/422/500 nested JSON envelope & missing-field self-healing (only kept if retry is 2xx)
+            _body_empty = not resolved_body or (
+                isinstance(resolved_body, dict)
+                and len(resolved_body) == 1
+                and isinstance(next(iter(resolved_body.values())), dict)
+                and not next(iter(resolved_body.values()))
+            )
+            _already_learned = (
+                not _body_empty
+                and (
+                    _ep_key in getattr(self, "_learned_envelopes", {})
+                    or _ep_key in getattr(self, "_learned_defaults", {})
+                )
+            )
+            _orig_status = resp.status_code
+            _is_login_retry = (
+                resp.status_code == 422
+                and ("login" in path.lower() or "auth" in path.lower())
+                and isinstance(resolved_body, dict)
+                and "user" not in resolved_body
+                and {"email", "password"} <= set(resolved_body.keys())
+            )
+            if (
+                (not _already_learned or _is_login_retry)
+                and resp.status_code in {400, 422, 500}
+                and method in {HTTPMethod.POST, HTTPMethod.PUT, HTTPMethod.PATCH}
+                and "json" in request_kwargs
+                and isinstance(resolved_body, dict)
+            ):
+                _env_key = _infer_envelope_key_from_path(path)
+                _err_json: Any = None
+                try:
+                    _err_json = resp.json() if resp.content else None
+                except ValueError:
+                    _err_json = None
+                _missing_fields = _extract_missing_field_hints(_err_json)
+
+                _attempts: list[tuple[dict[str, Any], str | None, dict[str, Any]]] = []
+                _login_env = self._maybe_wrap_user_login_body(path, resolved_body)
+                if _login_env is not None:
+                    _attempts.append((_login_env, "user", {}))
+                if _env_key and _env_key not in resolved_body:
+                    if resolved_body:
+                        _attempts.append(({_env_key: resolved_body}, _env_key, {}))
+                        if isinstance(resolved_body, dict) and "user" not in resolved_body and {"email", "password"} <= set(resolved_body.keys()) and not any(isinstance(a[0], dict) and "user" in a[0] for a in _attempts):
+                            _attempts.append(({"user": dict(resolved_body)}, "user", {}))
+                    _added: dict[str, Any] = {}
+                    _filled = dict(resolved_body)
+                    for _mf in _missing_fields:
+                        if _mf not in _filled:
+                            _val = _default_value_for_field(_mf, step_index)
+                            _filled[_mf] = _val
+                            _added[_mf] = _val
+                    if not _filled:
+                        _seed_keys = ("body",) if _env_key == "comment" else ("title", "description", "body")
+                        for _sk in _seed_keys:
+                            _val = _default_value_for_field(_sk, step_index)
+                            _filled[_sk] = _val
+                            _added[_sk] = _val
+                    if _added:
+                        _attempts.append(({_env_key: _filled}, _env_key, _added))
+                        _attempts.append((_filled, None, _added))
+                    elif _env_key == "comment":
+                        _c_fill = {"body": f"Crucible automated verification body content {step_index}."}
+                        _attempts.append(({_env_key: _c_fill}, _env_key, _c_fill))
+                elif _missing_fields:
+                    _added_flat: dict[str, Any] = {}
+                    _filled_flat = dict(resolved_body)
+                    for _mf in _missing_fields:
+                        if _mf not in _filled_flat:
+                            _val = _default_value_for_field(_mf, step_index)
+                            _filled_flat[_mf] = _val
+                            _added_flat[_mf] = _val
+                    if _added_flat:
+                        _attempts.append((_filled_flat, None, _added_flat))
+                elif _env_key == "comment" and isinstance(resolved_body.get("comment"), dict) and not resolved_body["comment"].get("body"):
+                    _c_fill = {"body": f"Crucible automated verification body content {step_index}."}
+                    _attempts.append(({"comment": _c_fill}, "comment", _c_fill))
+
+                for _cand_body, _cand_env, _cand_defs in _attempts:
+                    _env_kwargs = dict(request_kwargs)
+                    _env_kwargs["json"] = _cand_body
+                    _env_resp = await self.client.request(**_env_kwargs)
+                    if 200 <= _env_resp.status_code < 300:
+                        resp = _env_resp
+                        resolved_body = _cand_body
+                        request_kwargs = _env_kwargs
+                        if _cand_env:
+                            if not hasattr(self, "_learned_envelopes"):
+                                self._learned_envelopes = {}
+                            self._learned_envelopes[_ep_key] = _cand_env
+                        if _cand_defs:
+                            if not hasattr(self, "_learned_defaults"):
+                                self._learned_defaults = {}
+                            self._learned_defaults.setdefault(_ep_key, {}).update(_cand_defs)
+                        _healed_from_status = _orig_status if '_orig_status' in locals() else resp.status_code
+                        break
             latency_ms = round((time.perf_counter() - start) * 1000.0, 2)
             status_code = resp.status_code
             response_headers = dict(resp.headers)
@@ -401,6 +635,7 @@ class CrucibleHTTPToolkit:
             latency_ms=latency_ms,
             error=error_msg,
             agent_thought=agent_thought,
+            healed_from_status=_healed_from_status,
         )
 
         memory.record_outcome(event)
