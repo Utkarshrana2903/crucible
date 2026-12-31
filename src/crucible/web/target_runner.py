@@ -18,6 +18,8 @@ from typing import Any
 import httpx
 import yaml
 
+from crucible.core.error_registry import classify_runtime_error
+
 INFRA_PORTS = {5432, 3306, 27017, 6379, 5672, 15672, 9200, 9092, 2181, 11211, 6380}
 INFRA_IMAGE_HINTS = ("postgres", "mysql", "mariadb", "mongo", "redis", "rabbitmq", "kafka", "zookeeper", "memcached", "minio", "mailhog")
 PROBE_PATHS = ("/openapi.json", "/health", "/healthz", "/api/health", "/api/v1/health", "/docs", "/")
@@ -130,7 +132,119 @@ def _detect_native_command(repo_path: Path) -> tuple[str | None, str | None, int
     if (repo_path / "Cargo.toml").is_file():
         return "rust", "cargo run", 8080
 
+    # 5. Java (Maven / Gradle)
+    if (repo_path / "pom.xml").is_file():
+        spring_port, _ctx, _jver = _detect_spring_config(repo_path)
+        if os.name == "nt" and (repo_path / "mvnw.cmd").is_file():
+            cmd = ".\\mvnw.cmd spring-boot:run"
+        elif os.name != "nt" and (repo_path / "mvnw").is_file():
+            cmd = "./mvnw spring-boot:run"
+        else:
+            cmd = "mvn spring-boot:run"
+        return "java-maven", cmd, spring_port
+
+    if (repo_path / "build.gradle").is_file() or (repo_path / "build.gradle.kts").is_file():
+        spring_port, _ctx, _jver = _detect_spring_config(repo_path)
+        if os.name == "nt" and (repo_path / "gradlew.bat").is_file():
+            cmd = ".\\gradlew.bat bootRun"
+        elif os.name != "nt" and (repo_path / "gradlew").is_file():
+            cmd = "./gradlew bootRun"
+        else:
+            cmd = "gradle bootRun"
+        return "java-gradle", cmd, spring_port
+
+    # 6. .NET (ASP.NET Core)
+    csproj_files = list(repo_path.glob("*.csproj")) or list(repo_path.glob("*/*.csproj")) or list(repo_path.glob("src/*/*.csproj"))
+    if csproj_files:
+        proj_rel = str(csproj_files[0].relative_to(repo_path)).replace("\\", "/")
+        return "dotnet", f"dotnet run --project {proj_rel} --urls http://127.0.0.1:{{port}}", 5000
+
     return None, None, 8000
+
+
+def _detect_spring_config(repo_path: Path) -> tuple[int, str, int]:
+    """Detect (server_port, servlet_context_path, java_major_version) for Spring Boot repos."""
+    port = 8080
+    context_path = ""
+    java_version = 21
+
+    for prop_rel in ("src/main/resources/application.properties", "src/main/resources/application-h2.properties"):
+        pf = repo_path / prop_rel
+        if pf.is_file():
+            txt = pf.read_text(encoding="utf-8", errors="ignore")
+            m_port = re.search(r"^\s*server\.port\s*=\s*(\d+)", txt, re.MULTILINE)
+            if m_port:
+                port = int(m_port.group(1))
+            m_ctx = re.search(r"^\s*server\.servlet\.context-path\s*=\s*([^\s#]+)", txt, re.MULTILINE)
+            if m_ctx:
+                raw_ctx = m_ctx.group(1).strip()
+                context_path = "/" + raw_ctx.strip("/") if raw_ctx.strip("/") else ""
+            break
+
+    if not context_path and port == 8080:
+        for yml_rel in ("src/main/resources/application.yml", "src/main/resources/application.yaml"):
+            yf = repo_path / yml_rel
+            if yf.is_file():
+                try:
+                    data = yaml.safe_load(yf.read_text(encoding="utf-8", errors="ignore")) or {}
+                    srv = data.get("server") if isinstance(data, dict) else None
+                    if isinstance(srv, dict):
+                        if str(srv.get("port", "")).isdigit():
+                            port = int(srv["port"])
+                        servlet = srv.get("servlet")
+                        if isinstance(servlet, dict) and servlet.get("context-path"):
+                            raw_ctx = str(servlet["context-path"]).strip()
+                            context_path = "/" + raw_ctx.strip("/") if raw_ctx.strip("/") else ""
+                except Exception:
+                    pass
+                break
+
+    pom = repo_path / "pom.xml"
+    if pom.is_file():
+        pom_txt = pom.read_text(encoding="utf-8", errors="ignore")
+        for pat in (
+            r"<java\.version>\s*(\d+)\s*</java\.version>",
+            r"<maven\.compiler\.release>\s*(\d+)\s*</maven\.compiler\.release>",
+            r"<maven\.compiler\.source>\s*(\d+)\s*</maven\.compiler\.source>",
+        ):
+            m_j = re.search(pat, pom_txt)
+            if m_j:
+                java_version = max(17, int(m_j.group(1)))
+                break
+
+    return port, context_path, java_version
+
+
+def _detect_app_context_path(repo_path: Path) -> str:
+    if (repo_path / "pom.xml").is_file() or (repo_path / "build.gradle").is_file() or (repo_path / "build.gradle.kts").is_file():
+        _, ctx, _ = _detect_spring_config(repo_path)
+        return ctx
+    return ""
+
+
+def _inspect_compose_file(compose_path: Path) -> tuple[list[str], list[str]]:
+    """Return (active_default_services, profile_gated_services) parsed from a Compose YAML file."""
+    active: list[str] = []
+    profiled: list[str] = []
+    try:
+        raw = yaml.safe_load(compose_path.read_text(encoding="utf-8", errors="ignore"))
+        services = raw.get("services") if isinstance(raw, dict) else None
+        if not isinstance(services, dict):
+            return active, profiled
+        for svc_name, cfg in services.items():
+            if not isinstance(cfg, dict):
+                active.append(str(svc_name))
+                continue
+            profs = cfg.get("profiles")
+            if isinstance(profs, list) and len(profs) > 0:
+                profiled.append(str(svc_name))
+            elif isinstance(profs, str) and profs.strip():
+                profiled.append(str(svc_name))
+            else:
+                active.append(str(svc_name))
+    except Exception:
+        return active, profiled
+    return active, profiled
 
 
 def _detect_dockerfile_port(dockerfile: Path) -> int:
@@ -156,7 +270,8 @@ def _detect_auto_docker_stack(repo_path: Path) -> tuple[str, int] | None:
     if (repo_path / "pyproject.toml").is_file() or (repo_path / "requirements.txt").is_file() or (repo_path / "manage.py").is_file():
         return ("python", 8000)
     if (repo_path / "pom.xml").is_file():
-        return ("java-maven", 8080)
+        spring_port, _ctx, _jver = _detect_spring_config(repo_path)
+        return ("java-maven", spring_port)
     if list(repo_path.glob("*.csproj")) or list(repo_path.glob("*/*.csproj")):
         return ("dotnet", 8080)
     return None
@@ -230,13 +345,17 @@ def _build_auto_dockerfile(repo_path: Path, dst_dockerfile: Path) -> tuple[str, 
                     break
             lines.append(f'CMD ["python", "-m", "uvicorn", "{target_mod}", "--host", "0.0.0.0", "--port", "{port}"]')
     elif stack == "java-maven":
+        spring_port, _ctx, jver = _detect_spring_config(repo_path)
+        port = spring_port or port
+        jdk_tag = "21" if jver >= 21 else "17"
         lines = [
-            "FROM maven:3.9-eclipse-temurin-17",
+            f"FROM maven:3.9-eclipse-temurin-{jdk_tag}",
             "WORKDIR /app",
             "COPY . .",
             "RUN mvn -B -DskipTests package",
-            "ENV PORT=8080",
-            "EXPOSE 8080",
+            f"ENV PORT={port}",
+            f"ENV SERVER_PORT={port}",
+            f"EXPOSE {port}",
             'CMD ["sh", "-c", "java -jar $(ls target/*.jar | grep -v original | head -n 1)"]',
         ]
     elif stack == "dotnet":
@@ -288,18 +407,38 @@ def detect_workspace_runtime(repo_path: Path) -> dict[str, Any]:
     if auto_docker is not None:
         dockerfile_port = auto_docker[1]
 
+    compose_active_services: list[str] = []
+    compose_profiled_services: list[str] = []
+    for rel_cf in compose_files:
+        act, prof = _inspect_compose_file(repo_path / rel_cf)
+        compose_active_services.extend(act)
+        compose_profiled_services.extend(prof)
+    compose_profile_only = bool(compose_files) and not compose_active_services and bool(compose_profiled_services)
+
     available_drivers: list[str] = []
-    if compose_files:
+    if compose_files and not compose_profile_only:
         available_drivers.append("compose")
     if dockerfile or auto_dockerfile:
         available_drivers.append("dockerfile")
     available_drivers.append("native")
+    if compose_files and compose_profile_only:
+        available_drivers.append("compose")
 
-    default_driver = "compose" if compose_files else ("dockerfile" if (dockerfile or auto_dockerfile) else "native")
+    if compose_files and not compose_profile_only:
+        default_driver = "compose"
+    elif dockerfile or auto_dockerfile:
+        default_driver = "dockerfile"
+    else:
+        default_driver = "native"
+
+    app_context_path = _detect_app_context_path(repo_path)
     return {
         "default_driver": default_driver,
         "available_drivers": available_drivers,
         "compose_files": compose_files,
+        "compose_active_services": compose_active_services,
+        "compose_profiled_services": compose_profiled_services,
+        "compose_profile_only": compose_profile_only,
         "dockerfile": dockerfile,
         "auto_dockerfile": auto_dockerfile,
         "auto_docker_stack": auto_docker_stack,
@@ -307,6 +446,7 @@ def detect_workspace_runtime(repo_path: Path) -> dict[str, Any]:
         "native_stack": native_stack,
         "native_command": native_cmd,
         "native_port": native_port,
+        "app_context_path": app_context_path,
         "has_env": (repo_path / ".env").is_file(),
         "env_example": next((c for c in ENV_EXAMPLE_CANDIDATES if (repo_path / c).is_file()), None),
     }
@@ -345,65 +485,8 @@ def _bootstrap_env(repo_path: Path, log_fn: Any) -> bool:
     return True
 
 
-def _classify_failure(log_lines: list[str]) -> dict[str, Any] | None:
-    joined = "\n".join(log_lines[-120:])
-    low = joined.lower()
-    if "slowbuffer" in low and ("undefined" in low or "prototype" in low):
-        return {
-            "code": "node_slowbuffer_removed",
-            "title": "Node runtime removed legacy SlowBuffer",
-            "detail": "A transitive dependency (e.g. buffer-equal-constant-time / jwa) expects SlowBuffer, which is absent in Node 25/26+.",
-            "fix_id": "pin_node_22",
-            "fix_label": "Pin Node 22 Alpine & Retry",
-        }
-
-    if "yarn: not found" in low or "pnpm: not found" in low or "/bin/sh: 1: yarn" in low:
-        return {
-            "code": "missing_pkg_manager",
-            "title": "Container image is missing yarn/pnpm",
-            "detail": "The repo's Dockerfile invokes yarn or pnpm, which is not installed in the base Node image.",
-            "fix_id": "fix_node_install",
-            "fix_label": "Override Dockerfile to npm install & Retry",
-        }
-    if ("copy " in low and ": not found" in low) or ("failed to calculate checksum" in low and "not found" in low):
-        return {
-            "code": "missing_build_artifact",
-            "title": "Dockerfile expects a pre-built artifact",
-            "detail": "The build failed copying a build output directory that was not compiled before `docker build`.",
-            "fix_id": "fix_missing_build_artifact",
-            "fix_label": "Stage Build Step in .crucible/runtime & Retry",
-        }
-    has_actual_npm_ci_err = (
-        ("npm ci can only install" in low)
-        or ("the `npm ci` command" in low and "eusage" in low)
-        or ("`npm ci` command" in low and "package-lock.json" in low)
-    )
-    if has_actual_npm_ci_err:
-        return {
-            "code": "missing_lockfile",
-            "title": "npm ci requires package-lock.json",
-            "detail": "The Dockerfile runs `npm ci`, but this repository has no package-lock.json.",
-            "fix_id": "fix_node_install",
-            "fix_label": "Override npm ci -> npm install & Retry",
-        }
-    if any(p in low for p in ("port is already allocated", "address already in use", "ports are not available", "bind: an attempt was made")):
-        return {
-            "code": "port_conflict",
-            "title": "Host port already in use",
-            "detail": "Another local process or container is already bound to a port requested by this stack.",
-            "fix_id": "fix_remap_ports",
-            "fix_label": "Auto-Remap Host Ports & Retry",
-        }
-    if any(p in low for p in ("cannot connect to the docker daemon", "dockerdesktoplinuxengine", "is the docker daemon running")):
-        return {
-            "code": "docker_offline",
-            "title": "Docker daemon is not running",
-            "detail": "Start Docker Desktop (or switch this workspace's driver to Native) and try again.",
-            "fix_id": None,
-            "fix_label": None,
-        }
-    return None
-
+def _classify_failure(logs: list[str], *, det: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    return classify_runtime_error(logs, det=det)
 
 def _build_staged_artifact_dockerfile(repo_path: Path, src_dockerfile: Path, dst_dockerfile: Path) -> bool:
     if not src_dockerfile.is_file():
@@ -635,6 +718,10 @@ class TargetRuntimeManager:
         det = detect_workspace_runtime(repo_path)
         sess = self._get_or_create(workspace_id, repo_path)
         chosen_driver = (driver or det["default_driver"]).strip().lower()
+        if apply_fix in {"fix_switch_driver_dockerfile", "fix_java_21_docker"}:
+            chosen_driver = "dockerfile"
+        elif apply_fix == "fix_switch_driver_native":
+            chosen_driver = "native"
         if chosen_driver not in {"compose", "dockerfile", "native"}:
             raise ValueError(f"Unsupported runtime driver: {chosen_driver}")
 
@@ -755,7 +842,7 @@ class TargetRuntimeManager:
             else:
                 self._start_native(sess, det, custom_command, on_url_ready)
         except Exception as exc:
-            diag = _classify_failure(list(sess.logs) + [str(exc)])
+            diag = _classify_failure(list(sess.logs) + [str(exc)], det=det)
             sess.log(f"[crucible] Error: {exc}")
             sess.set_state("failed", error=str(exc), diagnostic=diag)
 
@@ -998,6 +1085,7 @@ class TargetRuntimeManager:
         run_cmd = [
             "docker", "run", "-d", "--name", cname,
             "-e", f"PORT={expose_port}",
+            "-e", f"SERVER_PORT={expose_port}",
             "-p", f"{host_port}:{expose_port}",
         ]
         if (sess.repo_path / ".env").is_file():
@@ -1068,6 +1156,7 @@ class TargetRuntimeManager:
 
         env = os.environ.copy()
         env["PORT"] = str(port)
+        env["SERVER_PORT"] = str(port)
         env["PYTHONUNBUFFERED"] = "1"
 
         popen_kwargs: dict[str, Any] = {
@@ -1102,7 +1191,8 @@ class TargetRuntimeManager:
         probe_ports = [port]
         if pref_port != port:
             probe_ports.append(pref_port)
-        ready_url = self._probe_candidates(probe_ports, sess, timeout_seconds=30.0, watch_proc=proc)
+        probe_timeout = 90.0 if det.get("native_stack") in {"java-maven", "java-gradle", "dotnet", "rust"} else 30.0
+        ready_url = self._probe_candidates(probe_ports, sess, timeout_seconds=probe_timeout, watch_proc=proc)
         if sess._stop_flag:
             return
         if proc.poll() is not None:
@@ -1138,13 +1228,22 @@ class TargetRuntimeManager:
                     return None
                 if watch_proc is not None and watch_proc.poll() is not None:
                     return None
+                ctx = _detect_app_context_path(sess.repo_path)
                 for port in ports:
                     base = f"http://127.0.0.1:{port}"
+                    if ctx:
+                        for path in PROBE_PATHS:
+                            try:
+                                resp = client.get(f"{base}{ctx}{path}")
+                                if resp.status_code < 500:
+                                    return f"{base}{ctx}"
+                            except Exception:
+                                continue
                     for path in PROBE_PATHS:
                         try:
                             resp = client.get(f"{base}{path}")
                             if resp.status_code < 500:
-                                return base
+                                return f"{base}{ctx}" if ctx else base
                         except Exception:
                             continue
                 time.sleep(1.0)
