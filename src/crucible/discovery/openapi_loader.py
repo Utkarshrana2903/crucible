@@ -30,6 +30,7 @@ DEFAULT_OPENAPI_PATHS: tuple[str, ...] = (
     "/v1/swagger.json",
     "/api/swagger.json",
     "/v3/api-docs",
+    "/v3/api-docs/default",
     "/api-docs/openapi.json",
     "/swagger/v1/swagger.json",
     "/openapi/v1.json",
@@ -465,7 +466,7 @@ def parse_openapi_dict(
 
 def load_openapi_file(spec_path: Path, repo_root: Path | None = None) -> OpenAPIDiscoveryResult:
     """Load and parse a local OpenAPI/Swagger JSON or YAML file."""
-    raw_text = spec_path.read_text(encoding="utf-8")
+    raw_text = spec_path.read_text(encoding="utf-8-sig")
     if spec_path.suffix.lower() == ".json":
         data = json.loads(raw_text)
     else:
@@ -488,21 +489,28 @@ async def fetch_live_openapi(
     timeout_seconds: float = 10.0,
     candidate_paths: tuple[str, ...] = DEFAULT_OPENAPI_PATHS,
     client: httpx.AsyncClient | None = None,
+    headers: dict[str, str] | None = None,
+    status_log: list[str] | None = None,
 ) -> OpenAPIDiscoveryResult | None:
     """Probe a running server for an OpenAPI/Swagger spec; return None if unavailable."""
     base = target_base_url.rstrip("/")
     owns_client = client is None
     http = client or httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=True)
+    req_kwargs: dict[str, Any] = {"headers": headers} if headers else {}
 
     try:
         for suffix in candidate_paths:
             url = f"{base}{suffix}"
             try:
-                response = await http.get(url)
-            except httpx.HTTPError:
+                response = await http.get(url, **req_kwargs)
+            except httpx.HTTPError as exc:
+                if status_log is not None:
+                    status_log.append(f"{suffix} -> {type(exc).__name__}")
                 continue
 
             if response.status_code != 200:
+                if status_log is not None:
+                    status_log.append(f"{suffix} -> HTTP {response.status_code}")
                 continue
 
             try:

@@ -154,6 +154,40 @@ def _apply_existing_approvals(
     ]
 
 
+def _load_discovery_auth_headers(workspace: Path) -> dict[str, str]:
+    """Read static auth headers from `.crucible/roles.yaml` if configured."""
+    roles_file = workspace / "roles.yaml"
+    if not roles_file.is_file():
+        return {}
+    try:
+        data = yaml.safe_load(roles_file.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return {}
+    roles = data.get("roles")
+    entries = roles.values() if isinstance(roles, dict) else (roles if isinstance(roles, list) else [])
+    for role in entries:
+        if not isinstance(role, dict):
+            continue
+        tok = str(role.get("static_token") or "").strip()
+        if not tok:
+            continue
+        hdr = str(role.get("static_header") or "Authorization").strip() or "Authorization"
+        if hdr.lower() == "authorization" and not tok.lower().startswith(("bearer ", "basic ", "token ")):
+            tok = f"Bearer {tok}"
+        return {hdr: tok}
+    return {}
+
+
+def _find_workspace_openapi_files(workspace: Path) -> list[Path]:
+    """Locate manually exported or cached OpenAPI specs inside `.crucible/`."""
+    found: list[Path] = []
+    for name in ("openapi.json", "openapi.yaml", "openapi.yml", "swagger.json", "swagger.yaml", "swagger.yml"):
+        cand = workspace / name
+        if cand.is_file():
+            found.append(cand)
+    return found
+
+
 async def run_discovery_pipeline(
     repo_path: Path,
     *,
@@ -163,6 +197,7 @@ async def run_discovery_pipeline(
     settings: CrucibleSettings | None = None,
     llm_client: CrucibleLLMClient | None = None,
     http_client: httpx.AsyncClient | None = None,
+    auth_headers: dict[str, str] | None = None,
 ) -> DiscoveryRunResult:
     """Execute the 3-layer Stage 1 discovery waterfall and write `.crucible/` artifacts."""
     cfg = settings or get_settings()
@@ -174,17 +209,32 @@ async def run_discovery_pipeline(
     parser = ASTParser()
     repo_index = index_repository(resolved_repo, parser=parser)
 
-    # Layer 1 — OpenAPI/Swagger fast path (live server first, then local spec files)
+    # Layer 1 ? OpenAPI/Swagger fast path (authenticated live server first, then `.crucible/` & repo specs)
     openapi_result: OpenAPIDiscoveryResult | None = None
+    eff_auth_headers = dict(auth_headers) if auth_headers else _load_discovery_auth_headers(workspace)
+    live_statuses: list[str] = []
     if probe_live and target_base_url:
         openapi_result = await fetch_live_openapi(
             target_base_url,
             timeout_seconds=min(cfg.http_timeout_seconds, 5.0),
             client=http_client,
+            headers=eff_auth_headers or None,
+            status_log=live_statuses,
         )
+        if openapi_result is None and live_statuses:
+            auth_gated = [s for s in live_statuses if "HTTP 401" in s or "HTTP 403" in s]
+            if auth_gated:
+                notes.append(
+                    "Live OpenAPI spec is auth-gated ("
+                    + ", ".join(auth_gated[:4])
+                    + "). Save a Static Token in roles.yaml or place openapi.json in .crucible/."
+                )
 
-    if openapi_result is None and repo_index.openapi_files:
-        for spec_file in repo_index.openapi_files:
+    if openapi_result is None:
+        local_specs: list[Path] = _find_workspace_openapi_files(workspace) + [
+            p for p in repo_index.openapi_files if p not in _find_workspace_openapi_files(workspace)
+        ]
+        for spec_file in local_specs:
             try:
                 openapi_result = load_openapi_file(spec_file, repo_root=resolved_repo)
                 break

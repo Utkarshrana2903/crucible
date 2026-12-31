@@ -1,4 +1,5 @@
 from __future__ import annotations
+import gzip
 
 from datetime import UTC, datetime
 from pathlib import Path
@@ -47,11 +48,12 @@ def append_trace_event(trace_file: Path, event: HTTPTraceEvent) -> None:
 
 
 def read_trace_events(trace_file: Path) -> list[HTTPTraceEvent]:
-    """Read all trace events from a `traces.jsonl` file."""
+    """Read all trace events from a `traces.jsonl` or `traces.jsonl.gz` file."""
     if not trace_file.exists():
         return []
     events: list[HTTPTraceEvent] = []
-    with trace_file.open("r", encoding="utf-8") as fh:
+    opener = gzip.open if trace_file.suffix.lower() == ".gz" else open
+    with opener(trace_file, "rt", encoding="utf-8") as fh:
         for line in fh:
             stripped = line.strip()
             if stripped:

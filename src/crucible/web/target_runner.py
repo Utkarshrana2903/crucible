@@ -72,8 +72,76 @@ def _docker_available() -> tuple[bool, str | None]:
         return False, str(exc)
 
 
+_SPA_CONFIG_FILES: tuple[str, ...] = (
+    "angular.json",
+    "vite.config.ts",
+    "vite.config.js",
+    "vite.config.mjs",
+    "nuxt.config.ts",
+    "svelte.config.js",
+)
+_SPA_SCRIPT_TOKENS: tuple[str, ...] = (
+    "ng serve",
+    "vite",
+    "react-scripts start",
+    "vue-cli-service serve",
+    "webpack serve",
+    "parcel ",
+)
+_NODE_BACKEND_DEPS: tuple[str, ...] = (
+    "express",
+    "fastify",
+    "koa",
+    "@nestjs/core",
+    "hono",
+    "@hapi/hapi",
+    "restify",
+    "polka",
+)
+
+
+def _is_spa_frontend_package(repo_path: Path, pkg_path: Path) -> bool:
+    """Return True if package.json represents a frontend SPA dev server rather than a backend API."""
+    try:
+        pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    deps = pkg.get("dependencies") if isinstance(pkg.get("dependencies"), dict) else {}
+    if any(dep in deps for dep in _NODE_BACKEND_DEPS):
+        return False
+    scripts = pkg.get("scripts") if isinstance(pkg.get("scripts"), dict) else {}
+    start_blob = f"{scripts.get('start', '')} {scripts.get('dev', '')}".lower()
+    if any(tok in start_blob for tok in _SPA_SCRIPT_TOKENS):
+        return True
+    if pkg_path.parent == repo_path and any((repo_path / cfg).is_file() for cfg in _SPA_CONFIG_FILES):
+        return True
+    return False
+
+
+def _detect_node_major_version(pkg_path: Path) -> int:
+    """Pick Node 22 when engines.node or Angular 19+ demands >= 22, otherwise Node 20."""
+    try:
+        pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+    except Exception:
+        return 20
+    engines = pkg.get("engines") if isinstance(pkg.get("engines"), dict) else {}
+    node_spec = str(engines.get("node") or "")
+    nums = [int(m) for m in re.findall(r"(\d+)", node_spec) if 14 <= int(m) <= 30]
+    if nums and max(nums) >= 22:
+        return 22
+    all_deps = {}
+    for k in ("dependencies", "devDependencies"):
+        if isinstance(pkg.get(k), dict):
+            all_deps.update(pkg[k])
+    ang = str(all_deps.get("@angular/cli") or all_deps.get("@angular/core") or "")
+    ang_nums = [int(m) for m in re.findall(r"(\d+)", ang)]
+    if ang_nums and ang_nums[0] >= 19:
+        return 22
+    return 20
+
+
 def _detect_native_command(repo_path: Path) -> tuple[str | None, str | None, int]:
-    """Return (stack_label, command_template_with_{port}, default_port)."""
+    """Return (stack_label, command_template_with_{port}, default_port), prioritizing API backends over SPAs."""
     # 1. Python (FastAPI / Uvicorn / Django / Flask)
     py_exe = None
     for cand in (
@@ -88,7 +156,6 @@ def _detect_native_command(repo_path: Path) -> tuple[str | None, str | None, int
     if py_exe is None and ((repo_path / "pyproject.toml").is_file() or (repo_path / "backend" / "pyproject.toml").is_file()):
         py_exe = "uv run python" if shutil.which("uv") else f'"{sys.executable}"'
 
-    # Search common ASGI entrypoints
     asgi_candidates = [
         ("backend/app/main.py", "app.main:app", "backend"),
         ("backend/main.py", "main:app", "backend"),
@@ -110,37 +177,26 @@ def _detect_native_command(repo_path: Path) -> tuple[str | None, str | None, int
         runner = py_exe or f'"{sys.executable}"'
         return "python-django", f"{runner} manage.py runserver 127.0.0.1:{{port}}", 8000
 
-    # 2. Node.js
-    for sub in (".", "backend", "server"):
-        pkg_path = (repo_path / sub / "package.json") if sub != "." else (repo_path / "package.json")
-        if pkg_path.is_file():
-            try:
-                pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
-                scripts = pkg.get("scripts") if isinstance(pkg.get("scripts"), dict) else {}
-                script = "dev" if "dev" in scripts else ("start" if "start" in scripts else None)
-                if script:
-                    prefix = f"cd {sub} && " if sub != "." else ""
-                    return "node", f"{prefix}npm run {script}", 3000
-            except Exception:
-                pass
-
-    # 3. Go
+    # 2. Go
     if (repo_path / "go.mod").is_file():
         return "go", "go run .", 8080
 
-    # 4. Rust
+    # 3. Rust
     if (repo_path / "Cargo.toml").is_file():
         return "rust", "cargo run", 8080
 
-    # 5. Java (Maven / Gradle)
+    # 4. Java (Maven / Gradle) ? checked ahead of root SPA package.json (e.g. JHipster monorepos)
+    # Port is injected via SERVER_PORT env var by _start_native to avoid shell-quoting issues.
     if (repo_path / "pom.xml").is_file():
         spring_port, _ctx, _jver = _detect_spring_config(repo_path)
+        pom_txt = (repo_path / "pom.xml").read_text(encoding="utf-8", errors="ignore")
+        extra_flags = " -P-webapp" if re.search(r"<id>\s*webapp\s*</id>", pom_txt) else ""
         if os.name == "nt" and (repo_path / "mvnw.cmd").is_file():
-            cmd = ".\\mvnw.cmd spring-boot:run"
+            cmd = f".\\mvnw.cmd spring-boot:run{extra_flags}"
         elif os.name != "nt" and (repo_path / "mvnw").is_file():
-            cmd = "./mvnw spring-boot:run"
+            cmd = f"./mvnw spring-boot:run{extra_flags}"
         else:
-            cmd = "mvn spring-boot:run"
+            cmd = f"mvn spring-boot:run{extra_flags}"
         return "java-maven", cmd, spring_port
 
     if (repo_path / "build.gradle").is_file() or (repo_path / "build.gradle.kts").is_file():
@@ -153,11 +209,32 @@ def _detect_native_command(repo_path: Path) -> tuple[str | None, str | None, int
             cmd = "gradle bootRun"
         return "java-gradle", cmd, spring_port
 
-    # 6. .NET (ASP.NET Core)
+    # 5. .NET (ASP.NET Core)
     csproj_files = list(repo_path.glob("*.csproj")) or list(repo_path.glob("*/*.csproj")) or list(repo_path.glob("src/*/*.csproj"))
     if csproj_files:
         proj_rel = str(csproj_files[0].relative_to(repo_path)).replace("\\", "/")
         return "dotnet", f"dotnet run --project {proj_rel} --urls http://127.0.0.1:{{port}}", 5000
+
+    # 6. Node.js (prefer backend/server subdirs, then non-SPA root, then SPA root last)
+    spa_fallback: tuple[str, str, int] | None = None
+    for sub in ("backend", "server", "."):
+        pkg_path = (repo_path / sub / "package.json") if sub != "." else (repo_path / "package.json")
+        if pkg_path.is_file():
+            try:
+                pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+                scripts = pkg.get("scripts") if isinstance(pkg.get("scripts"), dict) else {}
+                script = "dev" if "dev" in scripts else ("start" if "start" in scripts else None)
+                if script:
+                    prefix = f"cd {sub} && " if sub != "." else ""
+                    cand = ("node", f"{prefix}npm run {script}", 3000)
+                    if not _is_spa_frontend_package(repo_path, pkg_path):
+                        return cand
+                    if spa_fallback is None:
+                        spa_fallback = cand
+            except Exception:
+                pass
+    if spa_fallback is not None:
+        return spa_fallback
 
     return None, None, 8000
 
@@ -168,7 +245,12 @@ def _detect_spring_config(repo_path: Path) -> tuple[int, str, int]:
     context_path = ""
     java_version = 21
 
-    for prop_rel in ("src/main/resources/application.properties", "src/main/resources/application-h2.properties"):
+    for prop_rel in (
+        "src/main/resources/application.properties",
+        "src/main/resources/application-h2.properties",
+        "src/main/resources/config/application.properties",
+        "src/main/resources/config/application-dev.properties",
+    ):
         pf = repo_path / prop_rel
         if pf.is_file():
             txt = pf.read_text(encoding="utf-8", errors="ignore")
@@ -182,7 +264,12 @@ def _detect_spring_config(repo_path: Path) -> tuple[int, str, int]:
             break
 
     if not context_path and port == 8080:
-        for yml_rel in ("src/main/resources/application.yml", "src/main/resources/application.yaml"):
+        for yml_rel in (
+            "src/main/resources/application.yml",
+            "src/main/resources/application.yaml",
+            "src/main/resources/config/application.yml",
+            "src/main/resources/config/application-dev.yml",
+        ):
             yf = repo_path / yml_rel
             if yf.is_file():
                 try:
@@ -260,20 +347,26 @@ def _detect_dockerfile_port(dockerfile: Path) -> int:
 
 
 def _detect_auto_docker_stack(repo_path: Path) -> tuple[str, int] | None:
-    """Detect language stack for zero-SDK Auto-Docker fallback when no Dockerfile exists."""
+    """Detect language stack for zero-SDK Auto-Docker fallback, prioritizing API backends over SPAs."""
     if (repo_path / "go.mod").is_file():
         return ("go", 8080)
-    for sub in (".", "backend", "server"):
-        pkg = (repo_path / sub / "package.json") if sub != "." else (repo_path / "package.json")
-        if pkg.is_file():
-            return ("node", 3000)
-    if (repo_path / "pyproject.toml").is_file() or (repo_path / "requirements.txt").is_file() or (repo_path / "manage.py").is_file():
-        return ("python", 8000)
     if (repo_path / "pom.xml").is_file():
         spring_port, _ctx, _jver = _detect_spring_config(repo_path)
         return ("java-maven", spring_port)
-    if list(repo_path.glob("*.csproj")) or list(repo_path.glob("*/*.csproj")):
+    if list(repo_path.glob("*.csproj")) or list(repo_path.glob("*/*.csproj")) or list(repo_path.glob("src/*/*.csproj")):
         return ("dotnet", 8080)
+    if (repo_path / "pyproject.toml").is_file() or (repo_path / "requirements.txt").is_file() or (repo_path / "manage.py").is_file():
+        return ("python", 8000)
+
+    spa_fallback = False
+    for sub in ("backend", "server", "."):
+        pkg = (repo_path / sub / "package.json") if sub != "." else (repo_path / "package.json")
+        if pkg.is_file():
+            if not _is_spa_frontend_package(repo_path, pkg):
+                return ("node", 3000)
+            spa_fallback = True
+    if spa_fallback:
+        return ("node", 3000)
     return None
 
 
@@ -301,8 +394,23 @@ def _build_auto_dockerfile(repo_path: Path, dst_dockerfile: Path) -> tuple[str, 
             'CMD ["/app/crucible-server"]',
         ]
     elif stack == "node":
-        sub = next((s for s in (".", "backend", "server") if ((repo_path / s / "package.json") if s != "." else (repo_path / "package.json")).is_file()), ".")
+        sub = next(
+            (
+                s
+                for s in ("backend", "server", ".")
+                if ((repo_path / s / "package.json") if s != "." else (repo_path / "package.json")).is_file()
+                and not _is_spa_frontend_package(
+                    repo_path,
+                    (repo_path / s / "package.json") if s != "." else (repo_path / "package.json"),
+                )
+            ),
+            None,
+        ) or next(
+            (s for s in ("backend", "server", ".") if ((repo_path / s / "package.json") if s != "." else (repo_path / "package.json")).is_file()),
+            ".",
+        )
         pkg_path = (repo_path / sub / "package.json") if sub != "." else (repo_path / "package.json")
+        node_major = _detect_node_major_version(pkg_path)
         scripts = {}
         try:
             scripts = json.loads(pkg_path.read_text(encoding="utf-8")).get("scripts", {}) or {}
@@ -311,7 +419,7 @@ def _build_auto_dockerfile(repo_path: Path, dst_dockerfile: Path) -> tuple[str, 
         run_script = "start" if "start" in scripts else ("dev" if "dev" in scripts else "start")
         workdir = "/app" if sub == "." else f"/app/{sub}"
         lines = [
-            "FROM node:20-slim",
+            f"FROM node:{node_major}-slim",
             "WORKDIR /app",
             "COPY . .",
             f"WORKDIR {workdir}",
@@ -348,16 +456,29 @@ def _build_auto_dockerfile(repo_path: Path, dst_dockerfile: Path) -> tuple[str, 
         spring_port, _ctx, jver = _detect_spring_config(repo_path)
         port = spring_port or port
         jdk_tag = "21" if jver >= 21 else "17"
+        pom_txt = (repo_path / "pom.xml").read_text(encoding="utf-8", errors="ignore") if (repo_path / "pom.xml").is_file() else ""
+        has_webapp = bool(re.search(r"<id>\s*webapp\s*</id>", pom_txt))
+        has_dev = bool(re.search(r"<id>\s*dev\s*</id>", pom_txt))
+        profiles = []
+        if has_dev:
+            profiles.append("dev")
+        if has_webapp:
+            profiles.append("-webapp")
+        profile_arg = f" -P{','.join(profiles)}" if profiles else ""
         lines = [
             f"FROM maven:3.9-eclipse-temurin-{jdk_tag}",
             "WORKDIR /app",
             "COPY . .",
-            "RUN mvn -B -DskipTests package",
+            f"RUN mvn -B -Dmaven.test.skip=true{profile_arg} package",
             f"ENV PORT={port}",
             f"ENV SERVER_PORT={port}",
+        ]
+        if has_dev:
+            lines.append("ENV SPRING_PROFILES_ACTIVE=dev")
+        lines.extend([
             f"EXPOSE {port}",
             'CMD ["sh", "-c", "java -jar $(ls target/*.jar | grep -v original | head -n 1)"]',
-        ]
+        ])
     elif stack == "dotnet":
         lines = [
             "FROM mcr.microsoft.com/dotnet/sdk:8.0",
@@ -430,6 +551,22 @@ def detect_workspace_runtime(repo_path: Path) -> dict[str, Any]:
         default_driver = "dockerfile"
     else:
         default_driver = "native"
+
+    # Optional declarative escape hatch: .crucible/target.yaml (driver, command, port)
+    override_file = repo_path / ".crucible" / "target.yaml"
+    if override_file.is_file():
+        try:
+            ov = yaml.safe_load(override_file.read_text(encoding="utf-8")) or {}
+            if isinstance(ov, dict):
+                if ov.get("command"):
+                    native_cmd = str(ov["command"])
+                if str(ov.get("port", "")).isdigit():
+                    native_port = int(ov["port"])
+                    dockerfile_port = int(ov["port"])
+                if ov.get("driver") in {"compose", "dockerfile", "native"}:
+                    default_driver = str(ov["driver"])
+        except Exception:
+            pass
 
     app_context_path = _detect_app_context_path(repo_path)
     return {
@@ -1136,7 +1273,7 @@ class TargetRuntimeManager:
         sess.ports = [host_port]
         sess.services = [{"name": cname, "state": "running", "ports": [host_port]}]
         sess.set_state("probing")
-        ready_url = self._probe_candidates([host_port], sess, timeout_seconds=35.0)
+        ready_url = self._probe_candidates([host_port], sess, timeout_seconds=(120.0 if det.get("auto_docker_stack") in {"java-maven", "java-gradle", "go", "rust", "dotnet"} else 45.0))
         if sess._stop_flag:
             return
         if not ready_url:

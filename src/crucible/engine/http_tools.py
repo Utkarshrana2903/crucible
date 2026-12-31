@@ -1,4 +1,7 @@
 from __future__ import annotations
+import shutil
+import os
+import json
 
 import asyncio
 import re
@@ -213,39 +216,144 @@ def redact_trace_event(event: HTTPTraceEvent) -> HTTPTraceEvent:
     )
 
 
+DEFAULT_TRACE_MAX_BODY_BYTES: int = int(os.getenv("CRUCIBLE_TRACE_MAX_BODY_BYTES", "2048"))
+DEFAULT_MIN_FREE_DISK_MB: int = int(os.getenv("CRUCIBLE_MIN_FREE_DISK_MB", "1536"))
+
+
+def _truncate_trace_value(value: Any, max_bytes: int, *, depth: int = 0) -> Any:
+    """Bound oversized trace bodies while keeping small JSON objects and scalar IDs intact."""
+    if value is None or max_bytes <= 0 or isinstance(value, (int, float, bool)):
+        return value
+    try:
+        raw = json.dumps(value, ensure_ascii=False, default=str)
+    except Exception:
+        raw = str(value)
+    if len(raw.encode("utf-8", errors="ignore")) <= max_bytes:
+        return value
+
+    if isinstance(value, str):
+        keep = max(128, min(max_bytes - 48, 1024))
+        return value[:keep] + f"... [truncated {len(value)} chars]"
+
+    if isinstance(value, list):
+        if not value:
+            return []
+        sample = _truncate_trace_value(value[0], max(256, max_bytes // 2), depth=depth + 1) if depth < 2 else str(value[0])[:160]
+        return [sample, {"_truncated": True, "_omitted_items": max(0, len(value) - 1)}]
+
+    if isinstance(value, dict):
+        if depth >= 2:
+            return {
+                "_truncated": True,
+                "_keys": [str(k) for k in list(value.keys())[:12]],
+            }
+        compact: dict[str, Any] = {}
+        budget = max(256, max_bytes // max(2, min(len(value), 8)))
+        for k, v in value.items():
+            if isinstance(v, (int, float, bool)) or v is None:
+                compact[k] = v
+            elif isinstance(v, str):
+                compact[k] = v if len(v) <= 256 else v[:256] + f"... [{len(v)} chars]"
+            else:
+                compact[k] = _truncate_trace_value(v, budget, depth=depth + 1)
+        compact["_truncated"] = True
+        try:
+            if len(json.dumps(compact, ensure_ascii=False, default=str).encode("utf-8", errors="ignore")) <= max_bytes:
+                return compact
+        except Exception:
+            pass
+        scalars = {
+            k: v
+            for k, v in value.items()
+            if isinstance(v, (int, float, bool)) or (isinstance(v, str) and len(v) <= 128)
+        }
+        scalars["_truncated"] = True
+        scalars["_original_bytes"] = len(raw.encode("utf-8", errors="ignore"))
+        return scalars
+
+    return str(value)[: max(128, max_bytes // 2)] + "... [truncated]"
+
+
+def _bound_trace_event(event: HTTPTraceEvent, max_body_bytes: int) -> HTTPTraceEvent:
+    if max_body_bytes <= 0:
+        return event
+    return event.model_copy(
+        update={
+            "request_body": _truncate_trace_value(event.request_body, max_body_bytes),
+            "response_body": _truncate_trace_value(event.response_body, max_body_bytes),
+            "session_state_snapshot": _truncate_trace_value(event.session_state_snapshot, min(max_body_bytes, 1024)),
+        }
+    )
+
+
 def _serialize_and_append_trace(
     trace_file: Path,
     event: HTTPTraceEvent,
     *,
-    redact_credentials: bool,
+    redact_credentials: bool = False,
+    max_body_bytes: int | None = None,
+    metadata_only: bool = False,
 ) -> None:
     out_event = redact_trace_event(event) if redact_credentials else event
-    line = out_event.model_dump_json() + "\n"
-    try:
-        with trace_file.open("a", encoding="utf-8") as fh:
-            fh.write(line)
-    except FileNotFoundError:
-        trace_file.parent.mkdir(parents=True, exist_ok=True)
-        with trace_file.open("a", encoding="utf-8") as fh:
-            fh.write(line)
+    if metadata_only:
+        out_event = out_event.model_copy(
+            update={
+                "request_body": None,
+                "response_body": {"_dropped": "low_disk_guard"},
+                "session_state_snapshot": {},
+            }
+        )
+    else:
+        limit = DEFAULT_TRACE_MAX_BODY_BYTES if max_body_bytes is None else max_body_bytes
+        out_event = _bound_trace_event(out_event, limit)
+    append_trace_event(trace_file, out_event)
 
 
 class AsyncTraceWriter:
-    """Coroutine-safe JSONL trace writer shared across concurrent agents."""
+    """Coroutine-safe JSONL trace writer with payload truncation and disk-space guardrails."""
 
-    def __init__(self, trace_file: Path, *, redact_credentials: bool = False) -> None:
+    def __init__(
+        self,
+        trace_file: Path,
+        *,
+        redact_credentials: bool = False,
+        max_body_bytes: int | None = None,
+        min_free_disk_mb: int | None = None,
+    ) -> None:
         self.trace_file = trace_file
         self.redact_credentials = redact_credentials
+        self.max_body_bytes = DEFAULT_TRACE_MAX_BODY_BYTES if max_body_bytes is None else max_body_bytes
+        self.min_free_disk_mb = DEFAULT_MIN_FREE_DISK_MB if min_free_disk_mb is None else min_free_disk_mb
         self._lock = asyncio.Lock()
+        self._write_count = 0
+        self._low_disk_mode = False
         self.trace_file.parent.mkdir(parents=True, exist_ok=True)
+
+    def _check_disk_headroom(self) -> None:
+        if self.min_free_disk_mb <= 0:
+            return
+        try:
+            free_mb = shutil.disk_usage(self.trace_file.parent).free / (1024 * 1024)
+        except OSError:
+            return
+        if free_mb < 512:
+            raise RuntimeError(
+                f"Disk safety guard aborted trace writes: only {free_mb:.0f} MB free on target drive."
+            )
+        self._low_disk_mode = free_mb < self.min_free_disk_mb
 
     async def write(self, event: HTTPTraceEvent) -> None:
         async with self._lock:
+            self._write_count += 1
+            if self._write_count == 1 or self._write_count % 250 == 0:
+                self._check_disk_headroom()
             await asyncio.to_thread(
                 _serialize_and_append_trace,
                 self.trace_file,
                 event,
                 redact_credentials=self.redact_credentials,
+                max_body_bytes=self.max_body_bytes,
+                metadata_only=self._low_disk_mode,
             )
 
 

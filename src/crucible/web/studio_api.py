@@ -204,6 +204,8 @@ async def run_workspace_discovery(
         "invariant_count": len(getattr(graph, "invariants", []) or []),
         "role_count": len(role_catalog.roles),
         "workflow_count": len(getattr(wf_catalog, "workflows", []) or []),
+        "openapi_source": getattr(result, "openapi_source", None),
+        "notes": list(getattr(result, "notes", []) or []),
         "graph": get_api_graph_payload(repo_path),
     }
 
@@ -340,8 +342,41 @@ async def test_role_auth(
 
     # Static token or no-auth direct probe mode
     if auth_mode in {"static_token", "no_auth"}:
+        eff_token = (static_token or getattr(role_def, "static_token", None) or "").strip()
+        eff_header = (static_header or getattr(role_def, "static_header", None) or "Authorization").strip() or "Authorization"
+
+        if auth_mode == "static_token" and not eff_token:
+            steps.append({
+                "step": "validate_token",
+                "status_code": 0,
+                "ok": False,
+                "snippet": "Static Token mode requires a non-empty token. Enter Bearer <jwt> or API key and save roles.yaml.",
+            })
+            return {
+                "role": role_name,
+                "auth_mode": auth_mode,
+                "target_url": url,
+                "passed": False,
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "actor_id": f"{role_name}_probe",
+                "has_token": False,
+                "steps": steps,
+            }
+
         profile_ep_id = getattr(role_def, "profile_endpoint_id", None)
         ep_node = next((e for e in graph.endpoints if e.id == profile_ep_id), None) if profile_ep_id else None
+        if ep_node is None and auth_mode == "static_token":
+            ep_node = next(
+                (
+                    e
+                    for e in graph.endpoints
+                    if str(e.method).upper().endswith("GET")
+                    and e.path != "/"
+                    and "{" not in e.path
+                    and str(getattr(getattr(e, "auth", None), "scheme", "none")).lower() != "none"
+                ),
+                None,
+            )
         if ep_node is None:
             ep_node = next(
                 (
@@ -351,10 +386,27 @@ async def test_role_auth(
                 ),
                 None,
             ) or next((e for e in graph.endpoints if str(e.method).upper().endswith("GET")), None)
+
+        if auth_mode == "static_token" and ep_node is None:
+            steps.append({
+                "step": "select_protected_endpoint",
+                "status_code": 0,
+                "ok": False,
+                "snippet": "No API endpoints discovered yet; refusing to pass Static Token check against public /health. Run Discovery first.",
+            })
+            return {
+                "role": role_name,
+                "auth_mode": auth_mode,
+                "target_url": url,
+                "passed": False,
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "actor_id": f"{role_name}_probe",
+                "has_token": bool(eff_token),
+                "steps": steps,
+            }
+
         probe_path = ep_node.path if ep_node else "/health"
         headers: dict[str, str] = {}
-        eff_token = (static_token or getattr(role_def, "static_token", None) or "").strip()
-        eff_header = (static_header or getattr(role_def, "static_header", None) or "Authorization").strip() or "Authorization"
         if auth_mode == "static_token" and eff_token:
             val = eff_token
             if eff_header.lower() == "authorization" and not val.lower().startswith(("bearer ", "basic ", "token ")):
@@ -363,12 +415,19 @@ async def test_role_auth(
 
         async with httpx.AsyncClient(base_url=url, timeout=httpx.Timeout(10.0), follow_redirects=True) as client:
             resp = await client.get(probe_path, headers=headers)
-            ok = 200 <= resp.status_code < 400
+            body_head = resp.text.lstrip()[:64].lower()
+            is_html_shell = body_head.startswith(("<!doctype html", "<html"))
+            ok = (200 <= resp.status_code < 400) and not (auth_mode == "static_token" and is_html_shell)
+            snippet = (
+                "Rejected HTML SPA fallback page as API auth proof ? set a JSON Profile Endpoint (e.g., /api/account)."
+                if (auth_mode == "static_token" and is_html_shell)
+                else resp.text[:400]
+            )
             steps.append({
                 "step": f"GET {probe_path}",
                 "status_code": resp.status_code,
                 "ok": ok,
-                "snippet": resp.text[:400],
+                "snippet": snippet,
             })
         return {
             "role": role_name,
@@ -377,7 +436,7 @@ async def test_role_auth(
             "passed": all(s["ok"] for s in steps),
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
             "actor_id": f"{role_name}_probe",
-            "has_token": bool(static_token) if auth_mode == "static_token" else False,
+            "has_token": bool(eff_token) if auth_mode == "static_token" else False,
             "steps": steps,
         }
 
@@ -412,7 +471,7 @@ async def test_role_auth(
         steps.append({
             "step": "register_actor",
             "ok": bool(reg_ok),
-            "detail": f"register_endpoint={getattr(role_def, 'register_endpoint_id', None)}" + (f" | {getattr(session.record, 'error', None) or getattr(session.record, 'failure_reason', '')}" if (getattr(session.record, 'error', None) or getattr(session.record, 'failure_reason', None)) else ""),
+            "detail": f"register_endpoint={getattr(role_def, 'register_endpoint_id', None)}" + (f" | {getattr(session.record, 'error', None) or getattr(session.record, 'failure_reason', None) or (getattr(session.record, 'session_state', None) or {}).get('last_error') or (getattr(session.record, 'session_state', None) or {}).get('last_error', '')}" if (getattr(session.record, 'error', None) or getattr(session.record, 'failure_reason', None) or (getattr(session.record, 'session_state', None) or {}).get('last_error')) else ""),
         })
 
         auth_ok = await factory.authenticate_actor(session, always_login=True, verify_profile=False)
@@ -420,7 +479,7 @@ async def test_role_auth(
         steps.append({
             "step": "authenticate_actor",
             "ok": bool(auth_ok),
-            "detail": f"login_endpoint={getattr(role_def, 'login_endpoint_id', None)} | status={getattr(session.record, 'status', None)}" + (f" | {getattr(session.record, 'error', None) or getattr(session.record, 'failure_reason', '')}" if (getattr(session.record, 'error', None) or getattr(session.record, 'failure_reason', None)) else ""),
+            "detail": f"login_endpoint={getattr(role_def, 'login_endpoint_id', None)} | status={getattr(session.record, 'status', None)}" + (f" | {getattr(session.record, 'error', None) or getattr(session.record, 'failure_reason', None) or (getattr(session.record, 'session_state', None) or {}).get('last_error') or (getattr(session.record, 'session_state', None) or {}).get('last_error', '')}" if (getattr(session.record, 'error', None) or getattr(session.record, 'failure_reason', None) or (getattr(session.record, 'session_state', None) or {}).get('last_error')) else ""),
         })
 
         profile_data = None

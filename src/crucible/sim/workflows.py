@@ -70,7 +70,7 @@ SORT_PARAM_NAMES: frozenset[str] = frozenset({"sort", "sort_by", "order_by"})
 FILTER_TAG_PARAM_NAMES: frozenset[str] = frozenset({"genre", "category", "tag"})
 TOTAL_COUNT_KEYS: tuple[str, ...] = ("total", "total_items", "total_count", "total_results")
 SIMPLE_ALT_PATTERN_RE = re.compile(r"^\^?\(([a-zA-Z0-9_\-|]+)\)\$?$")
-AUTH_OR_HEALTH_PREFIXES: tuple[str, ...] = ("/auth", "/login", "/register", "/health", "/ready", "/metrics", "/media/", "/proxy/", "/static/", "/assets/")
+AUTH_OR_HEALTH_PREFIXES: tuple[str, ...] = ("/auth", "/login", "/register", "/health", "/ready", "/metrics", "/media/", "/proxy/", "/static/", "/assets/", "/activate", "/authenticate", "/verify", "/confirm", "/reset-password", "/reset_password", "/forgot-password", "/change-password", "/account/reset",)
 CATALOG_READ_PRIORITY: tuple[str, ...] = ("/movies", "/products", "/stores", "/shows", "/catalog", "/items", "/events")
 CORE_WRITE_PRIORITY: tuple[str, ...] = ("/ratings", "/reviews", "/bookings", "/orders", "/cart", "/watchlist")
 VERSION_SEG_RE = re.compile(r"^(api|v\d+)$", re.IGNORECASE)
@@ -153,7 +153,7 @@ def _resource_id_key_for_path(path: str) -> str | None:
     filtered = [s for s in segments if s not in {"api", "v1", "v2", "v3"}]
     if not filtered:
         return None
-    seg = filtered[-1]
+    seg = filtered[-1].replace("-", "_")
     if seg in _IE_PLURAL_STEMS:
         singular = seg if seg == "series" else seg[:-1]
     elif seg.endswith("ies") and len(seg) > 3:
@@ -314,17 +314,27 @@ def synthesize_default_workflows(
 
         # 2b. Optional detail view on selected/created item
         if detail_reads:
-            act = detail_reads[0]
-            steps.append(
-                WorkflowStepSpec(
-                    step_id=f"s{idx}_{act.action_id}",
-                    role=role_name,
-                    action=act.action_id,
-                    expected_statuses=[200],
-                    on_failure="skip",
-                )
+            _prior_prefixes = [
+                (role_catalog.actions[s.action].path.rstrip("/") + "/")
+                for s in steps
+                if s.action in role_catalog.actions
+            ]
+            act = (
+                next((d for d in detail_reads if any(d.path.startswith(pref) for pref in _prior_prefixes)), None)
+                if _prior_prefixes
+                else detail_reads[0]
             )
-            idx += 1
+            if act is not None:
+                steps.append(
+                    WorkflowStepSpec(
+                        step_id=f"s{idx}_{act.action_id}",
+                        role=role_name,
+                        action=act.action_id,
+                        expected_statuses=[200],
+                        on_failure="skip",
+                    )
+                )
+                idx += 1
 
         # 3. Remaining item-scoped write actions across distinct domain buckets
         for act in item_writes:
@@ -789,6 +799,110 @@ class WorkflowEngine:
         return body
 
 
+    def _remember_entity_keys(
+        self,
+        ep: EndpointNode,
+        session: ActorSession,
+        obj: dict[str, Any],
+        emitted_payload: dict[str, Any],
+    ) -> None:
+        """Persist natural path keys (login/slug/username/code) and full entity state for follow-up PUT/PATCH."""
+        for nat_key in ("login", "username", "slug", "code", "handle"):
+            val = obj.get(nat_key)
+            if isinstance(val, str) and val.strip():
+                session.memory.set_var(nat_key, val.strip())
+                emitted_payload.setdefault(nat_key, val.strip())
+        res_key = _resource_id_key_for_path(ep.path)
+        if res_key:
+            session.memory.set_var(f"last_entity::{res_key}", dict(obj))
+
+    def _normalize_mutation_body(
+        self,
+        ep: EndpointNode,
+        session: ActorSession,
+        path_params: dict[str, Any],
+        body: Any,
+        consumed_event: WorldEvent | None,
+    ) -> Any:
+        """Keep POST creates free of server-generated IDs/fake FKs and preserve real fields on PUT/PATCH."""
+        if not isinstance(body, dict):
+            return body
+        schema = ep.request_body_schema if isinstance(ep.request_body_schema, dict) else {}
+        props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        required = set(schema.get("required") or []) if isinstance(schema.get("required"), list) else set()
+        res_key = _resource_id_key_for_path(ep.path)
+        event_payload = consumed_event.payload if consumed_event is not None else {}
+
+        def _is_fk_stub_value(fname: str, val: Any) -> bool:
+            if fname.lower() in {"items", "lines", "entries", "seats", "order_items", "line_items"}:
+                return False
+            if isinstance(val, dict) and "id" in val:
+                return True
+            if isinstance(val, list) and val and all(isinstance(it, dict) and "id" in it for it in val):
+                return True
+            return False
+
+        # Collection POST create: strip server-generated PK/audit fields, fake optional nested FKs, and deduplicate identities
+        if ep.method == HTTPMethod.POST and "{" not in ep.path:
+            for srv_key in ("id", "createdBy", "createdDate", "lastModifiedBy", "lastModifiedDate", "created_at", "updated_at"):
+                if srv_key in body and srv_key not in required and srv_key not in event_payload:
+                    body.pop(srv_key, None)
+
+            for field_name in list(body.keys()):
+                if field_name in required or field_name in event_payload:
+                    continue
+                if _is_fk_stub_value(field_name, body.get(field_name)):
+                    body.pop(field_name, None)
+
+            actor_slug = re.sub(r"[^a-z0-9]", "", session.actor_id.lower())[:12] or "actor"
+            uid = uuid4().hex[:6]
+            for field_name in list(body.keys()):
+                if field_name in event_payload:
+                    continue
+                low = field_name.lower()
+                cur = body.get(field_name)
+                p_schema = props.get(field_name) if isinstance(props.get(field_name), dict) else {}
+                max_len = p_schema.get("maxLength")
+                if low in {"login", "username", "user_name", "handle"} and isinstance(cur, str):
+                    val = f"cr_{actor_slug}_{uid}"
+                    if isinstance(max_len, int) and max_len > 0:
+                        val = val[:max_len]
+                    body[field_name] = val
+                elif "email" in low and isinstance(cur, str):
+                    val = f"cr_{actor_slug}_{uid}@example.com"
+                    if isinstance(max_len, int) and max_len > 0 and len(val) > max_len:
+                        val = f"c{uid}@ex.co"[:max_len]
+                    body[field_name] = val
+
+        # PUT / PATCH update: preserve real entity identity/RBAC/activation fields & avoid fake nested FK stubs
+        elif ep.method in {HTTPMethod.PUT, HTTPMethod.PATCH}:
+            cached = session.memory.get_var(f"last_entity::{res_key}") if res_key else None
+            if not isinstance(cached, dict):
+                sel = session.memory.get_var("selected_item")
+                if isinstance(sel, dict):
+                    cached = sel
+            preserved_keys = {
+                "id", "login", "username", "email", "slug", "code",
+                "authorities", "roles", "role", "activated", "enabled", "active", "langkey", "lang_key",
+            }
+            if isinstance(cached, dict):
+                for k, v in cached.items():
+                    if k in props and v is not None and k.lower() in preserved_keys:
+                        body[k] = self._coerce_type(v, props.get(k))
+            for field_name in list(body.keys()):
+                if field_name in required or field_name in event_payload:
+                    continue
+                if _is_fk_stub_value(field_name, body.get(field_name)):
+                    if isinstance(cached, dict) and cached.get(field_name) is not None:
+                        body[field_name] = cached[field_name]
+                    else:
+                        body.pop(field_name, None)
+            for pname, pval in path_params.items():
+                if pname in props and pval is not None:
+                    body[pname] = self._coerce_type(pval, props.get(pname))
+
+        return body
+
     async def _build_request_inputs(
         self,
         ep: EndpointNode,
@@ -802,9 +916,21 @@ class WorkflowEngine:
         path_param_names = re.findall(r"\{([^}]+)\}", ep.path)
         param_specs = {p.name: p for p in ep.parameters}
 
+        _ep_res_key = _resource_id_key_for_path(ep.path)
         for pname in path_param_names:
             spec = param_specs.get(pname)
-            live = self._lookup_live_value(pname, session, consumed_event)
+            live = None
+            if _ep_res_key and pname.lower() in {"id", _ep_res_key, _ep_res_key.replace("_", "")}:
+                if consumed_event is not None and consumed_event.payload.get(_ep_res_key) is not None:
+                    live = consumed_event.payload[_ep_res_key]
+                elif session.memory.has_var(_ep_res_key):
+                    live = session.memory.get_var(_ep_res_key)
+                else:
+                    _cached_ent = session.memory.get_var(f"last_entity::{_ep_res_key}")
+                    if isinstance(_cached_ent, dict):
+                        live = extract_item_id(_cached_ent)
+            if live is None:
+                live = self._lookup_live_value(pname, session, consumed_event)
             if live is not None:
                 path_params[pname] = self._coerce_type(live, spec.json_schema if spec else None)
             elif spec is not None and spec.example is not None:
@@ -890,6 +1016,7 @@ class WorkflowEngine:
             else:
                 body = {}
 
+        body = self._normalize_mutation_body(ep, session, path_params, body, consumed_event)
         return path_params, query_params, body
 
 
@@ -971,6 +1098,7 @@ class WorkflowEngine:
             if isinstance(chosen, dict):
                 prev_item_id = session.memory.get_var("selected_item_id")
                 session.memory.set_var("selected_item", chosen)
+                self._remember_entity_keys(ep, session, chosen, emitted_payload)
                 item_id = extract_item_id(chosen)
                 if item_id is not None:
                     if prev_item_id is not None and prev_item_id != item_id:
@@ -1104,6 +1232,8 @@ class WorkflowEngine:
                     record_entry["delete_path"] = del_path
                 session.record.created_resources.append(record_entry)
 
+        if isinstance(resp_body, dict):
+            self._remember_entity_keys(ep, session, resp_body, emitted_payload)
         return emitted_payload
 
 
