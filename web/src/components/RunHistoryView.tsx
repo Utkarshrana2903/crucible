@@ -23,6 +23,43 @@ export function RunHistoryView({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [ledger, setLedger] = useState<Record<string, any> | null>(null);
   const [syncingLedger, setSyncingLedger] = useState(false);
+  const [archiveStage, setArchiveStage] = useState("baseline_7000x2");
+  const [archiving, setArchiving] = useState(false);
+  const [analyzingSuite, setAnalyzingSuite] = useState(false);
+  const [suiteMsg, setSuiteMsg] = useState<string | null>(null);
+
+  async function handleArchiveToSuite(run: RunDetail) {
+    setArchiving(true);
+    setSuiteMsg(null);
+    try {
+      const slug = run.workspace_name.trim().toLowerCase().replace(/\s+/g, "-");
+      const res = await api.archiveBenchmarkRun({
+        run_id: run.run_id,
+        target: slug,
+        stage: archiveStage,
+        seed: run.seed ?? 42,
+        db_reset_verified: true,
+      });
+      setSuiteMsg(`Archived ${run.run_id} -> ${slug}/${archiveStage}/run_${run.seed ?? 42} (${res.hashed_count} files hashed).`);
+    } catch (err) {
+      setSuiteMsg(`Archive failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setArchiving(false);
+    }
+  }
+
+  async function handleAnalyzeSuite() {
+    setAnalyzingSuite(true);
+    setSuiteMsg(null);
+    try {
+      const res = await api.analyzeBenchmarkSuite();
+      setSuiteMsg(`Protocol v1.0 Analyze complete: ${res.row_count} archived run(s) written to master_benchmark.csv.`);
+    } catch (err) {
+      setSuiteMsg(`Analyze failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setAnalyzingSuite(false);
+    }
+  }
 
   useEffect(() => {
     api.getBenchmarkLedger().then(setLedger).catch(() => {});
@@ -114,6 +151,14 @@ export function RunHistoryView({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncingLedger ? "animate-spin" : ""}`} />
             {syncingLedger ? "Syncing..." : "Sync All Runs"}
+          </button>
+          <button
+            onClick={handleAnalyzeSuite}
+            disabled={analyzingSuite}
+            className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1.5 text-xs text-emerald-300 transition cursor-pointer disabled:opacity-50"
+          >
+            <Database className="w-3.5 h-3.5" />
+            {analyzingSuite ? "Analyzing..." : "Analyze Suite"}
           </button>
           <div className="inline-flex items-center rounded-md border border-white/10 bg-[#0E1013] p-1 gap-1">
             {(["csv", "json", "md"] as const).map((fmt) => (
@@ -260,13 +305,39 @@ export function RunHistoryView({
                     {selected.target_url || "-"} &middot; {selected.started_at || "-"}
                   </div>
                 </div>
-                <button
-                  onClick={() => setSelected(null)}
-                  className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/5 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={archiveStage}
+                    onChange={(e) => setArchiveStage(e.target.value)}
+                    className="mono-num text-[11px] rounded border border-white/10 bg-[#0E1013] px-2 py-1 text-slate-200"
+                  >
+                    <option value="smoke">smoke</option>
+                    <option value="functional">functional</option>
+                    <option value="baseline_7000x2">baseline_7000x2</option>
+                    <option value="flagship_10000x3">flagship_10000x3</option>
+                    <option value="endurance_9000x3">endurance_9000x3</option>
+                  </select>
+                  <button
+                    onClick={() => handleArchiveToSuite(selected)}
+                    disabled={archiving}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/35 bg-emerald-500/15 hover:bg-emerald-500/25 px-2.5 py-1 text-xs font-medium text-emerald-300 cursor-pointer disabled:opacity-40"
+                  >
+                    <Database className="w-3.5 h-3.5" />
+                    {archiving ? "Archiving..." : "Archive to Suite"}
+                  </button>
+                  <button
+                    onClick={() => setSelected(null)}
+                    className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/5 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
+              {suiteMsg && (
+                <div className="rounded border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs mono-num text-emerald-300">
+                  {suiteMsg}
+                </div>
+              )}
 
               <StatusBar
                 s2={selected.status_2xx}

@@ -241,6 +241,8 @@ export interface RuntimeDetection {
   available_drivers: ("compose" | "dockerfile" | "native")[];
   compose_files: string[];
   dockerfile: string | null;
+  auto_dockerfile?: boolean;
+  auto_docker_stack?: string | null;
   dockerfile_port: number;
   native_stack: string | null;
   native_command: string | null;
@@ -272,4 +274,41 @@ export interface RuntimeStatus {
   log_count: number;
   logs?: string[];
   detection: RuntimeDetection;
+}
+
+export interface BenchmarkRegistryTarget {
+  order: number;
+  slug: string;
+  name: string;
+  group: string;
+  repo_url: string;
+  language: string;
+  framework: string;
+  database: string;
+  auth: string;
+  flagship_10000x3?: boolean;
+  intentionally_vulnerable?: boolean;
+}
+
+export interface BenchmarkInitializedTarget {
+  slug: string;
+  group: string | null;
+  repo_path: string | null;
+  detected_language: string | null;
+  detected_framework: string | null;
+  lang_fw_detection_grade: string | null;
+  target_sha: string | null;
+  recorded_at: string | null;
+  archived_run_count: number;
+  archived_runs: { stage: string; run_folder: string; path: string }[];
+}
+
+export interface BenchmarkSuiteStatus {
+  protocol_version: string;
+  suite_dir: string;
+  registry: BenchmarkRegistryTarget[];
+  initialized_targets: Record<string, BenchmarkInitializedTarget>;
+  archived_runs_total: number;
+  master_row_count: number;
+  master_rows: Record<string, unknown>[];
 }

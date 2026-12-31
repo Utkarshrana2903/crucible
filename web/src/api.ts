@@ -10,6 +10,7 @@ import type {
   VerificationReport,
   RuntimeStatus,
   WorkspaceInfo,
+  BenchmarkSuiteStatus,
 } from "./types";
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
@@ -143,6 +144,35 @@ export const api = {
   // Central Benchmark Ledger
   getBenchmarkLedger: () => req<Record<string, any>>(`/api/benchmark-ledger`),
   syncBenchmarkLedger: () => req<Record<string, any>>(`/api/benchmark-ledger/sync`, { method: "POST" }),
+
+  // Protocol v1.0 Benchmark Suite
+  getBenchmarkSuiteStatus: () => req<BenchmarkSuiteStatus>("/api/benchmark-suite/status"),
+  initBenchmarkTarget: (payload: {
+    workspace_id: string;
+    name?: string;
+    group?: string;
+    language?: string;
+    framework?: string;
+  }) =>
+    req<Record<string, any>>("/api/benchmark-suite/init-target", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  archiveBenchmarkRun: (payload: {
+    run_id: string;
+    target: string;
+    stage: string;
+    seed: number;
+    db_reset_verified?: boolean;
+  }) =>
+    req<Record<string, any>>("/api/benchmark-suite/archive-run", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  analyzeBenchmarkSuite: () =>
+    req<{ row_count: number; csv_path: string; json_path: string }>("/api/benchmark-suite/analyze", {
+      method: "POST",
+    }),
 
   // Test Findings & Compare
   getFindings: (runId: string) => req<Record<string, any>>(`/api/runs/${encodeURIComponent(runId)}/findings`),

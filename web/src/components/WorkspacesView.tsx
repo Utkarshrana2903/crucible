@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Activity,
   FolderOpen,
@@ -17,7 +17,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
-import type { ProbeResult, RuntimeStatus, WorkspaceInfo } from "../types";
+import type { BenchmarkRegistryTarget, BenchmarkSuiteStatus, ProbeResult, RuntimeStatus, WorkspaceInfo } from "../types";
 import { api } from "../api";
 
 const TRANSITIONAL_STATES = new Set(["preparing", "building", "starting", "probing", "stopping"]);
@@ -60,6 +60,65 @@ export function WorkspacesView({
   const [customCmds, setCustomCmds] = useState<Record<string, string>>({});
   const [openLogs, setOpenLogs] = useState<Record<string, boolean>>({});
   const [runtimeBusy, setRuntimeBusy] = useState<Record<string, boolean>>({});
+  const [suiteStatus, setSuiteStatus] = useState<BenchmarkSuiteStatus | null>(null);
+  const [suiteBusySlug, setSuiteBusySlug] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.getBenchmarkSuiteStatus().then(setSuiteStatus).catch(() => {});
+  }, [workspaces.length]);
+
+  async function handleQuickCloneAndInit(target: BenchmarkRegistryTarget) {
+    setSuiteBusySlug(target.slug);
+    setError(null);
+    setNotice(null);
+    try {
+      const cloned = await api.cloneWorkspace({
+        repo_url: target.repo_url,
+        target_url: "http://127.0.0.1:8080",
+        label: target.slug,
+      });
+      await api.initBenchmarkTarget({
+        workspace_id: cloned.workspace.id,
+        name: target.slug,
+        group: target.group,
+        language: target.language,
+        framework: target.framework,
+      });
+      await onRefresh();
+      const updated = await api.getBenchmarkSuiteStatus();
+      setSuiteStatus(updated);
+      onSelect(cloned.workspace, false);
+      setNotice(`Cloned & initialized Protocol v1.0 target '${target.slug}' (${target.language}/${target.framework}). Click Start Target to boot via Docker.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSuiteBusySlug(null);
+    }
+  }
+
+  async function handleInitWorkspaceBenchmark(ws: WorkspaceInfo) {
+    const slug = ws.name.trim().toLowerCase().replace(/\s+/g, "-");
+    setSuiteBusySlug(ws.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const regMatch = suiteStatus?.registry.find((t) => t.slug === slug);
+      await api.initBenchmarkTarget({
+        workspace_id: ws.id,
+        name: slug,
+        group: regMatch?.group || "group_a_common_api",
+        language: regMatch?.language || "",
+        framework: regMatch?.framework || "",
+      });
+      const updated = await api.getBenchmarkSuiteStatus();
+      setSuiteStatus(updated);
+      setNotice(`Initialized Protocol v1.0 benchmark manifest for '${slug}'.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSuiteBusySlug(null);
+    }
+  }
 
   // Initial runtime status load for all workspaces
   useEffect(() => {
@@ -423,7 +482,9 @@ export function WorkspacesView({
                             {d === "compose"
                               ? `Docker Compose (${rt.detection.compose_files[0] || "compose"})`
                               : d === "dockerfile"
-                              ? `Dockerfile (:${rt.detection.dockerfile_port})`
+                              ? rt.detection.auto_dockerfile
+                                ? `Auto-Docker (${rt.detection.auto_docker_stack || "container"} :${rt.detection.dockerfile_port})`
+                                : `Dockerfile (:${rt.detection.dockerfile_port})`
                               : `Native${rt.detection.native_stack ? ` (${rt.detection.native_stack})` : ""}`}
                           </option>
                         ))}
@@ -564,7 +625,8 @@ export function WorkspacesView({
                 </div>
               )}
 
-              <div className="mt-4 flex items-center justify-between gap-2 pt-3 border-t border-white/[0.06]">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/[0.06]">
+                <div className="flex items-center gap-1.5">
                 <button
                   onClick={() => handleProbe(ws)}
                   disabled={probingId === ws.id}
@@ -573,6 +635,20 @@ export function WorkspacesView({
                   <Radio className="w-3.5 h-3.5 text-amber-400" />
                   {probingId === ws.id ? "Probing..." : "Probe Target"}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleInitWorkspaceBenchmark(ws)}
+                  disabled={suiteBusySlug === ws.id}
+                  title="Initialize Protocol v1.0 target_manifest.json for this workspace"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/25 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1.5 text-xs text-emerald-300 transition cursor-pointer disabled:opacity-40"
+                >
+                  {suiteStatus?.initialized_targets?.[ws.name.trim().toLowerCase().replace(/\s+/g, "-")]
+                    ? "Suite Ready"
+                    : suiteBusySlug === ws.id
+                    ? "Init..."
+                    : "Init Benchmark"}
+                </button>
+                </div>
                 <button
                   onClick={() => onSelect(ws, true)}
                   className="inline-flex items-center gap-1.5 rounded-md bg-white/10 hover:bg-white/15 px-3 py-1.5 text-xs font-medium text-white transition cursor-pointer"
@@ -586,6 +662,61 @@ export function WorkspacesView({
           );
         })}
       </div>
+
+      {/* Protocol v1.0 10-Repository Benchmark Queue (1-Click Clone & Init) */}
+      {suiteStatus && suiteStatus.registry.length > 0 && (
+        <div className="rounded-lg border border-white/[0.08] bg-[#15181E] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-white">Protocol v1.0 Benchmark Queue ({suiteStatus.registry.length} Targets)</h2>
+              <p className="text-[11px] text-slate-400">
+                1-click Clone + Protocol v1.0 Init straight from repository_registry.json. Repos without a Dockerfile automatically boot via Auto-Docker.
+              </p>
+            </div>
+            <div className="mono-num text-[11px] text-slate-400">
+              Initialized: <span className="text-emerald-400">{Object.keys(suiteStatus.initialized_targets).length}/{suiteStatus.registry.length}</span>
+              {" ? "}Archived runs: <span className="text-white">{suiteStatus.archived_runs_total}</span>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+            {suiteStatus.registry.map((t) => {
+              const initInfo = suiteStatus.initialized_targets[t.slug];
+              const existingWs = workspaces.find((w) => w.name.toLowerCase() === t.slug.toLowerCase());
+              const isBusy = suiteBusySlug === t.slug;
+              return (
+                <div key={t.slug} className="rounded-md border border-white/[0.07] bg-[#0E1013] p-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="mono-num text-[10px] text-slate-500">#{String(t.order).padStart(2, "0")}</span>
+                      <span className="text-xs font-medium text-white truncate">{t.slug}</span>
+                    </div>
+                    <div className="mono-num text-[10px] text-slate-400 mt-0.5 truncate">
+                      {t.language}/{t.framework} ? {t.database}
+                    </div>
+                  </div>
+                  <div className="shrink-0">
+                    {existingWs && initInfo ? (
+                      <span className="mono-num text-[10px] px-2 py-1 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+                        Ready ({initInfo.archived_run_count})
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleQuickCloneAndInit(t)}
+                        disabled={isBusy}
+                        className="inline-flex items-center gap-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 px-2.5 py-1 text-[11px] font-medium text-emerald-300 cursor-pointer disabled:opacity-40"
+                      >
+                        <DownloadCloud className="w-3 h-3" />
+                        {isBusy ? "Cloning..." : "Clone & Init"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
