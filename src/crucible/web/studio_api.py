@@ -571,31 +571,48 @@ async def run_workflow_dry_run(
                     st["sample_error"] = str(err)[:300]
 
     http_failures: list[dict[str, Any]] = []
+    recovered_failures: list[dict[str, Any]] = []
     if sim_result.traces_path and Path(sim_result.traces_path).is_file():
+        events: list[dict[str, Any]] = []
         with Path(sim_result.traces_path).open("r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 line = line.strip()
                 if not line:
                     continue
                 try:
-                    ev = json.loads(line)
+                    events.append(json.loads(line))
                 except Exception:
                     continue
-                code = ev.get("status_code")
-                if code is None or (isinstance(code, int) and code >= 400):
-                    http_failures.append({
-                        "agent_id": ev.get("agent_id"),
-                        "method": ev.get("method"),
-                        "endpoint_id": ev.get("endpoint_id") or ev.get("path"),
-                        "status_code": code,
-                        "latency_ms": ev.get("latency_ms"),
-                        "request_body": ev.get("request_body"),
-                        "response_body": str(ev.get("response_body") or ev.get("error") or "")[:400],
-                    })
+        healed_keys = {
+            (ev.get("agent_id"), ev.get("endpoint_id") or ev.get("path"))
+            for ev in events
+            if isinstance(ev.get("status_code"), int)
+            and 200 <= ev["status_code"] < 300
+            and ev.get("healed_from_status") is not None
+        }
+        for ev in events:
+            code = ev.get("status_code")
+            if code is None or (isinstance(code, int) and code >= 400):
+                ep = ev.get("endpoint_id") or ev.get("path")
+                rec = {
+                    "agent_id": ev.get("agent_id"),
+                    "method": ev.get("method"),
+                    "endpoint_id": ep,
+                    "status_code": code,
+                    "latency_ms": ev.get("latency_ms"),
+                    "request_body": ev.get("request_body"),
+                    "response_body": str(ev.get("response_body") or ev.get("error") or "")[:400],
+                }
+                if ev.get("healed_from_status") is not None or (ev.get("agent_id"), ep) in healed_keys:
+                    if len(recovered_failures) < 25:
+                        recovered_failures.append(rec)
+                else:
+                    http_failures.append(rec)
                     if len(http_failures) >= 25:
                         break
 
     met = sim_result.metrics.model_dump(mode="json") if hasattr(sim_result.metrics, "model_dump") else {}
+    wf_failed = int(met.get("workflows_failed") or 0)
     return {
         "run_id": sim_result.run_id,
         "role_counts": role_counts,
@@ -603,8 +620,9 @@ async def run_workflow_dry_run(
         "total_requests": int(met.get("total_requests") or 0),
         "workflows_started": int(met.get("workflows_started") or 0),
         "workflows_completed": int(met.get("workflows_completed") or 0),
-        "workflows_failed": int(met.get("workflows_failed") or 0),
+        "workflows_failed": wf_failed,
         "step_stats": list(step_stats.values()),
         "http_failures": http_failures,
-        "passed": len(http_failures) == 0 and int(met.get("workflows_failed") or 0) == 0,
+        "recovered_failures": recovered_failures,
+        "passed": len(http_failures) == 0 and wf_failed == 0,
     }

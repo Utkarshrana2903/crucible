@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 import os
@@ -31,7 +31,7 @@ def _now_iso() -> str:
 
 def _project_name(workspace_id: str) -> str:
     slug = re.sub(r"[^a-z0-9_-]+", "-", workspace_id.lower()).strip("-_") or "target"
-    return f"crucible-{slug}"[:48]
+    return f"crucible-{slug}"[:48].rstrip("-_") or "crucible-target"
 
 
 def _is_port_free(port: int, host: str = "127.0.0.1") -> bool:
@@ -144,6 +144,119 @@ def _detect_dockerfile_port(dockerfile: Path) -> int:
     return 8000
 
 
+
+def _detect_auto_docker_stack(repo_path: Path) -> tuple[str, int] | None:
+    """Detect language stack for zero-SDK Auto-Docker fallback when no Dockerfile exists."""
+    if (repo_path / "go.mod").is_file():
+        return ("go", 8080)
+    for sub in (".", "backend", "server"):
+        pkg = (repo_path / sub / "package.json") if sub != "." else (repo_path / "package.json")
+        if pkg.is_file():
+            return ("node", 3000)
+    if (repo_path / "pyproject.toml").is_file() or (repo_path / "requirements.txt").is_file() or (repo_path / "manage.py").is_file():
+        return ("python", 8000)
+    if (repo_path / "pom.xml").is_file():
+        return ("java-maven", 8080)
+    if list(repo_path.glob("*.csproj")) or list(repo_path.glob("*/*.csproj")):
+        return ("dotnet", 8080)
+    return None
+
+
+def _build_auto_dockerfile(repo_path: Path, dst_dockerfile: Path) -> tuple[str, int] | None:
+    """Generate an ephemeral Dockerfile inside .crucible/runtime/ so no local SDK/CGO is needed."""
+    detected = _detect_auto_docker_stack(repo_path)
+    if not detected:
+        return None
+    stack, port = detected
+    lines: list[str] = []
+
+    if stack == "go":
+        lines = [
+            "FROM golang:1.22-bookworm",
+            "RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libsqlite3-dev && rm -rf /var/lib/apt/lists/*",
+            "WORKDIR /app",
+            "COPY go.mod go.sum* ./",
+            "RUN go mod download",
+            "COPY . .",
+            "ENV CGO_ENABLED=1",
+            "RUN mkdir -p /app/data && go build -o /app/crucible-server .",
+            "ENV PORT=8080",
+            "ENV DB_PATH=/app/data/gorm.db",
+            "EXPOSE 8080",
+            'CMD ["/app/crucible-server"]',
+        ]
+    elif stack == "node":
+        sub = next((s for s in (".", "backend", "server") if ((repo_path / s / "package.json") if s != "." else (repo_path / "package.json")).is_file()), ".")
+        pkg_path = (repo_path / sub / "package.json") if sub != "." else (repo_path / "package.json")
+        scripts = {}
+        try:
+            scripts = json.loads(pkg_path.read_text(encoding="utf-8")).get("scripts", {}) or {}
+        except Exception:
+            pass
+        run_script = "start" if "start" in scripts else ("dev" if "dev" in scripts else "start")
+        workdir = "/app" if sub == "." else f"/app/{sub}"
+        lines = [
+            "FROM node:20-slim",
+            "WORKDIR /app",
+            "COPY . .",
+            f"WORKDIR {workdir}",
+            "RUN npm install --legacy-peer-deps || npm install",
+        ]
+        if "build" in scripts:
+            lines.append("RUN npm run build || true")
+        lines.extend([
+            "ENV PORT=3000",
+            "EXPOSE 3000",
+            f'CMD ["npm", "run", "{run_script}"]',
+        ])
+    elif stack == "python":
+        _, native_cmd, py_port = _detect_native_command(repo_path)
+        port = py_port or 8000
+        lines = [
+            "FROM python:3.11-slim",
+            "WORKDIR /app",
+            "COPY . .",
+            "RUN pip install --no-cache-dir -r requirements.txt 2>/dev/null || pip install --no-cache-dir . 2>/dev/null || true",
+            f"ENV PORT={port}",
+            f"EXPOSE {port}",
+        ]
+        if (repo_path / "manage.py").is_file():
+            lines.append(f'CMD ["python", "manage.py", "runserver", "0.0.0.0:{port}"]')
+        else:
+            target_mod = "main:app"
+            for rel, mod in (("backend/app/main.py", "app.main:app"), ("app/main.py", "app.main:app"), ("src/main.py", "src.main:app"), ("main.py", "main:app")):
+                if (repo_path / rel).is_file():
+                    target_mod = mod
+                    break
+            lines.append(f'CMD ["python", "-m", "uvicorn", "{target_mod}", "--host", "0.0.0.0", "--port", "{port}"]')
+    elif stack == "java-maven":
+        lines = [
+            "FROM maven:3.9-eclipse-temurin-17",
+            "WORKDIR /app",
+            "COPY . .",
+            "RUN mvn -B -DskipTests package",
+            "ENV PORT=8080",
+            "EXPOSE 8080",
+            'CMD ["sh", "-c", "java -jar $(ls target/*.jar | grep -v original | head -n 1)"]',
+        ]
+    elif stack == "dotnet":
+        lines = [
+            "FROM mcr.microsoft.com/dotnet/sdk:8.0",
+            "WORKDIR /app",
+            "COPY . .",
+            "RUN dotnet restore",
+            "ENV ASPNETCORE_URLS=http://+:8080",
+            "EXPOSE 8080",
+            'CMD ["dotnet", "run", "--urls", "http://0.0.0.0:8080"]',
+        ]
+    else:
+        return None
+
+    dst_dockerfile.parent.mkdir(parents=True, exist_ok=True)
+    dst_dockerfile.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return (stack, port)
+
+
 def detect_workspace_runtime(repo_path: Path) -> dict[str, Any]:
     compose_files: list[str] = []
     for base in (".", "backend"):
@@ -169,20 +282,27 @@ def detect_workspace_runtime(repo_path: Path) -> dict[str, Any]:
             break
 
     native_stack, native_cmd, native_port = _detect_native_command(repo_path)
+    auto_docker = None if dockerfile else _detect_auto_docker_stack(repo_path)
+    auto_dockerfile = auto_docker is not None
+    auto_docker_stack = auto_docker[0] if auto_docker else None
+    if auto_docker is not None:
+        dockerfile_port = auto_docker[1]
 
     available_drivers: list[str] = []
     if compose_files:
         available_drivers.append("compose")
-    if dockerfile:
+    if dockerfile or auto_dockerfile:
         available_drivers.append("dockerfile")
     available_drivers.append("native")
 
-    default_driver = "compose" if compose_files else ("dockerfile" if dockerfile else "native")
+    default_driver = "compose" if compose_files else ("dockerfile" if (dockerfile or auto_dockerfile) else "native")
     return {
         "default_driver": default_driver,
         "available_drivers": available_drivers,
         "compose_files": compose_files,
         "dockerfile": dockerfile,
+        "auto_dockerfile": auto_dockerfile,
+        "auto_docker_stack": auto_docker_stack,
         "dockerfile_port": dockerfile_port,
         "native_stack": native_stack,
         "native_command": native_cmd,
@@ -669,6 +789,11 @@ class TargetRuntimeManager:
         cfg_res = subprocess.run(cfg_cmd, cwd=str(sess.repo_path), capture_output=True, text=True, timeout=20)
         resolved = json.loads(cfg_res.stdout) if cfg_res.returncode == 0 and cfg_res.stdout.strip() else {}
         svc_map = resolved.get("services") if isinstance(resolved.get("services"), dict) else {}
+        if cfg_res.returncode == 0 and not svc_map:
+            raise RuntimeError(
+                "Compose file defines no active default services (services may be profile-gated DB sidecars). "
+                "Switch this workspace's driver to Native or Dockerfile, or start the target manually."
+            )
 
         for svc_name, svc_cfg in svc_map.items():
             if not isinstance(svc_cfg, dict):
@@ -819,10 +944,18 @@ class TargetRuntimeManager:
             raise RuntimeError(f"Docker daemon unreachable: {err}")
 
         df_rel = det.get("dockerfile")
-        if not df_rel:
-            raise RuntimeError("No Dockerfile found in workspace.")
-        src_df = sess.repo_path / df_rel
-        build_df = src_df
+        if df_rel:
+            src_df = sess.repo_path / df_rel
+            build_df = src_df
+        else:
+            auto_df = sess.repo_path / ".crucible" / "runtime" / "Dockerfile.auto.crucible"
+            built = _build_auto_dockerfile(sess.repo_path, auto_df)
+            if not built:
+                raise RuntimeError("No Dockerfile found and stack could not be auto-containerized.")
+            stack_lbl, _auto_port = built
+            src_df = auto_df
+            build_df = auto_df
+            sess.log(f"[crucible] Generated Auto-Docker Dockerfile for '{stack_lbl}' stack -> {auto_df}")
         if apply_fix == "fix_node_install":
             runtime_df = sess.repo_path / ".crucible" / "runtime" / "Dockerfile.crucible"
             if _build_node_override_dockerfile(src_df, runtime_df):

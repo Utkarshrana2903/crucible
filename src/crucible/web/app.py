@@ -127,6 +127,22 @@ class DryRunRequest(BaseModel):
     allow_non_localhost: bool = False
 
 
+class BenchmarkInitRequest(BaseModel):
+    workspace_id: str
+    name: str | None = None
+    group: str = "group_a_common_api"
+    language: str = ""
+    framework: str = ""
+
+
+class BenchmarkArchiveRequest(BaseModel):
+    run_id: str
+    target: str
+    stage: str = "baseline_7000x2"
+    seed: int = 42
+    db_reset_verified: bool = True
+
+
 def create_app() -> FastAPI:
     run_manager = RunManager()
 
@@ -465,6 +481,62 @@ def create_app() -> FastAPI:
             media_type=media,
             headers={"Content-Disposition": f'attachment; filename="{fname}"'},
         )
+
+    # --- Protocol v1.0 Benchmark Suite Controls (Init / Archive / Analyze) ---
+    @app.get("/api/benchmark-suite/status")
+    async def api_benchmark_suite_status() -> dict[str, Any]:
+        from crucible.benchmark import get_suite_status
+        return await run_in_thread(get_suite_status)
+
+    @app.post("/api/benchmark-suite/init-target")
+    async def api_benchmark_suite_init(req: BenchmarkInitRequest) -> dict[str, Any]:
+        ws = get_workspace(req.workspace_id)
+        if ws is None:
+            raise HTTPException(status_code=404, detail=f"Workspace not found: {req.workspace_id}")
+        try:
+            from crucible.benchmark import init_target_core
+            return await run_in_thread(
+                lambda: init_target_core(
+                    Path(ws.repo_path),
+                    name=req.name or ws.name,
+                    group=req.group,
+                    language=req.language,
+                    framework=req.framework,
+                )
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}") from exc
+    @app.post("/api/benchmark-suite/archive-run")
+    async def api_benchmark_suite_archive(req: BenchmarkArchiveRequest) -> dict[str, Any]:
+        run_dir: Path | None = None
+        for ws in list_workspaces():
+            cand = Path(ws.repo_path) / ".crucible" / "runs" / req.run_id
+            if cand.is_dir():
+                run_dir = cand
+                break
+        if run_dir is None:
+            raise HTTPException(status_code=404, detail=f"Run directory not found for run_id: {req.run_id}")
+        try:
+            return await run_in_thread(
+                lambda: archive_run_core(
+                    run_dir,
+                    target=req.target,
+                    stage=req.stage,
+                    seed=req.seed,
+                    db_reset_verified=req.db_reset_verified,
+                )
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/benchmark-suite/analyze")
+    async def api_benchmark_suite_analyze() -> dict[str, Any]:
+        from crucible.benchmark import analyze_suite_core
+        return await run_in_thread(analyze_suite_core)
 
     # --- Test Findings Deep Analytics & Exports (JSON / CSV / PDF) ---
     @app.get("/api/runs/{run_id}/findings/progress")
