@@ -1,0 +1,39 @@
+{
+  "protocol_version": "1.0",
+  "repo_name": "go-gin-realworld",
+  "repo_path": "C:\\Users\\utkar\\.crucible\\sandboxes\\gothinkster-golang-gin-realworld-example-app",
+  "group": "group_a_common_api",
+  "recorded_at": "2026-12-30T11:49:46+00:00",
+  "target_git": {
+    "commit_sha_40": "de2be2ab883217c609a22b3872f200d9fad9cfb9",
+    "branch": "main",
+    "repo_url": "https://github.com/gothinkster/golang-gin-realworld-example-app",
+    "last_commit_date": "2026-11-20T19:38:30+01:00",
+    "dirty_working_tree": true
+  },
+  "crucible_git": {
+    "commit_sha_40": "4be34a4f49a43088cd5a7b63c758f935642cd446",
+    "branch": "main",
+    "repo_url": "https://github.com/Utkarshrana2903/crucible.git",
+    "last_commit_date": "2026-12-30T13:03:39+05:30",
+    "dirty_working_tree": true
+  },
+  "lockfile_sha256s": {
+    "go.sum": "cb0f10d4066a8feaa70bdbe0f7b5676378b20657e973e3a301985882926974be"
+  },
+  "ground_truth_language": "go",
+  "ground_truth_framework": "gin",
+  "detected_language": "go",
+  "detected_framework": "gin",
+  "lang_fw_detection_grade": "PASS",
+  "host_machine": {
+    "os": "Windows 10",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "cpu_count": 12,
+    "ram_gb": null,
+    "python_version": "3.11.9",
+    "docker_version": "Docker version 29.10.1, build c48360f",
+    "topology": "co-located"
+  }
+}

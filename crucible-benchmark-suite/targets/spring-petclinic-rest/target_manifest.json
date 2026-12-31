@@ -1,0 +1,39 @@
+{
+  "protocol_version": "1.0",
+  "repo_name": "spring-petclinic-rest",
+  "repo_path": "C:\\Users\\utkar\\.crucible\\sandboxes\\spring-petclinic-spring-petclinic-rest",
+  "group": "group_a_common_api",
+  "recorded_at": "2026-12-30T14:13:37+00:00",
+  "target_git": {
+    "commit_sha_40": "04e7c08516b6ae357310b8ed541c749563563081",
+    "branch": "master",
+    "repo_url": "https://github.com/spring-petclinic/spring-petclinic-rest",
+    "last_commit_date": "2026-12-28T11:03:21+02:00",
+    "dirty_working_tree": false
+  },
+  "crucible_git": {
+    "commit_sha_40": "4be34a4f49a43088cd5a7b63c758f935642cd446",
+    "branch": "main",
+    "repo_url": "https://github.com/Utkarshrana2903/crucible.git",
+    "last_commit_date": "2026-12-30T13:03:39+05:30",
+    "dirty_working_tree": true
+  },
+  "lockfile_sha256s": {
+    "pom.xml": "c70a91a3e627fb8f4368a844d0d33d4c591fdbd66b63030943e94d253a639f25"
+  },
+  "ground_truth_language": null,
+  "ground_truth_framework": null,
+  "detected_language": "java",
+  "detected_framework": "spring",
+  "lang_fw_detection_grade": "N/A",
+  "host_machine": {
+    "os": "Windows 10",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "cpu_count": 12,
+    "ram_gb": null,
+    "python_version": "3.11.9",
+    "docker_version": "Docker version 29.10.1, build c48360f",
+    "topology": "co-located"
+  }
+}

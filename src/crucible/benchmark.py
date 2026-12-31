@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import csv
 import hashlib
@@ -17,7 +17,6 @@ from typing import Any
 import typer
 import yaml
 
-from crucible.web.target_runner import detect_workspace_runtime
 
 benchmark_app = typer.Typer(
     name="benchmark",
@@ -111,6 +110,7 @@ def _host_machine_info() -> dict[str, Any]:
 
 
 def _infer_lang_framework(repo_path: Path) -> tuple[str, str]:
+    from crucible.web.target_runner import detect_workspace_runtime
     det = detect_workspace_runtime(repo_path)
     stack = det.get("native_stack") or ""
     if stack == "python-asgi":
@@ -593,3 +593,211 @@ def analyze(
     json_path = out_dir / "master_benchmark.json"
     json_path.write_text(json.dumps(rows, indent=2), encoding="utf-8")
     typer.echo(f"Analyzed {len(rows)} archived run(s) -> {csv_path}")
+
+
+def get_suite_status(suite_dir: Path = Path("crucible-benchmark-suite")) -> dict[str, Any]:
+    """Return Protocol v1.0 registry targets, initialized status, archived run counts, and master rows."""
+    reg_path = suite_dir / "repository_registry.json"
+    registry_targets: list[dict[str, Any]] = []
+    if reg_path.is_file():
+        try:
+            raw = json.loads(reg_path.read_text(encoding="utf-8"))
+            registry_targets = list(raw.get("targets") or [])
+        except Exception:
+            registry_targets = []
+
+    targets_root = suite_dir / "targets"
+    initialized: dict[str, dict[str, Any]] = {}
+    total_archived = 0
+    if targets_root.is_dir():
+        for td in sorted(targets_root.iterdir()):
+            mf = td / "target_manifest.json"
+            if not mf.is_file():
+                continue
+            try:
+                manifest = json.loads(mf.read_text(encoding="utf-8"))
+            except Exception:
+                manifest = {}
+            archived_runs = [
+                {
+                    "stage": rm.parent.parent.name,
+                    "run_folder": rm.parent.name,
+                    "path": str(rm.parent),
+                }
+                for rm in sorted(td.glob("runs/*/*/run_manifest.json"))
+            ]
+            total_archived += len(archived_runs)
+            initialized[td.name] = {
+                "slug": td.name,
+                "group": manifest.get("group"),
+                "repo_path": manifest.get("repo_path"),
+                "detected_language": manifest.get("detected_language"),
+                "detected_framework": manifest.get("detected_framework"),
+                "lang_fw_detection_grade": manifest.get("lang_fw_detection_grade"),
+                "target_sha": (manifest.get("target_git") or {}).get("commit_sha_40"),
+                "recorded_at": manifest.get("recorded_at"),
+                "archived_run_count": len(archived_runs),
+                "archived_runs": archived_runs,
+            }
+
+    master_rows: list[dict[str, Any]] = []
+    master_json = suite_dir / "comparative-results" / "master_benchmark.json"
+    if master_json.is_file():
+        try:
+            master_rows = json.loads(master_json.read_text(encoding="utf-8"))
+        except Exception:
+            master_rows = []
+
+    return {
+        "protocol_version": "1.0",
+        "suite_dir": str(suite_dir.resolve()),
+        "registry": registry_targets,
+        "initialized_targets": initialized,
+        "archived_runs_total": total_archived,
+        "master_row_count": len(master_rows),
+        "master_rows": master_rows,
+    }
+
+
+def init_target_core(
+    repo_path: Path,
+    *,
+    name: str | None = None,
+    group: str = "group_a_common_api",
+    language: str = "",
+    framework: str = "",
+    suite_dir: Path = Path("crucible-benchmark-suite"),
+) -> dict[str, Any]:
+    repo_path = repo_path.resolve()
+    if not repo_path.is_dir():
+        raise ValueError(f"Repository path does not exist: {repo_path}")
+    slug = (name or repo_path.name).strip().lower().replace(" ", "-")
+    target_dir = suite_dir / "targets" / slug
+    (target_dir / "ground_truth").mkdir(parents=True, exist_ok=True)
+    (target_dir / "runs").mkdir(parents=True, exist_ok=True)
+
+    lock_hashes = {
+        lf: _sha256_file(repo_path / lf)
+        for lf in LOCKFILE_CANDIDATES
+        if (repo_path / lf).is_file()
+    }
+    det_lang, det_fw = _infer_lang_framework(repo_path)
+    grade = _grade_lang_framework(det_lang, det_fw, language, framework)
+
+    manifest = {
+        "protocol_version": "1.0",
+        "repo_name": slug,
+        "repo_path": str(repo_path),
+        "group": group,
+        "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "target_git": _git_info(repo_path),
+        "crucible_git": _git_info(Path.cwd()),
+        "lockfile_sha256s": lock_hashes,
+        "ground_truth_language": language or None,
+        "ground_truth_framework": framework or None,
+        "detected_language": det_lang,
+        "detected_framework": det_fw,
+        "lang_fw_detection_grade": grade,
+        "host_machine": _host_machine_info(),
+    }
+    (target_dir / "target_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+    gt_csv = target_dir / "ground_truth" / "endpoints.csv"
+    if not gt_csv.exists():
+        gt_csv.write_text("method,path,auth_required\n", encoding="utf-8")
+    return {"slug": slug, "target_dir": str(target_dir), "manifest": manifest}
+
+
+def archive_run_core(
+    run_dir: Path,
+    *,
+    target: str,
+    stage: str = "baseline_7000x2",
+    seed: int = 42,
+    db_reset_verified: bool = True,
+    suite_dir: Path = Path("crucible-benchmark-suite"),
+) -> dict[str, Any]:
+    run_dir = run_dir.resolve()
+    if not run_dir.is_dir():
+        raise ValueError(f"Run directory does not exist: {run_dir}")
+    slug = target.strip().lower().replace(" ", "-")
+    target_dir = suite_dir / "targets" / slug
+    if not (target_dir / "target_manifest.json").is_file():
+        raise ValueError(f"Target '{slug}' is not initialized in the benchmark suite yet.")
+
+    dst = target_dir / "runs" / stage / f"run_{seed}"
+    dst.mkdir(parents=True, exist_ok=True)
+
+    copy_files = [
+        "sim_manifest.json",
+        "traces.jsonl",
+        "verification.json",
+        "report.md",
+        "resource_metrics.csv",
+        "phase_timings.json",
+        "run_meta.json",
+    ]
+    raw_hashes: dict[str, str] = {}
+    for fname in copy_files:
+        src = run_dir / fname
+        if src.is_file():
+            shutil.copy2(src, dst / fname)
+            h = _sha256_file(dst / fname)
+            if h:
+                raw_hashes[fname] = h
+
+    for pdf in run_dir.glob("*.pdf"):
+        shutil.copy2(pdf, dst / pdf.name)
+        h = _sha256_file(dst / pdf.name)
+        if h:
+            raw_hashes[pdf.name] = h
+    if (run_dir / "reproducers").is_dir():
+        shutil.copytree(run_dir / "reproducers", dst / "reproducers", dirs_exist_ok=True)
+
+    crucible_dir = run_dir.parent.parent
+    for cfg_name in ("api_graph.json", "roles.yaml", "workflows.yaml"):
+        src_cfg = crucible_dir / cfg_name
+        if src_cfg.is_file():
+            shutil.copy2(src_cfg, dst / cfg_name)
+            h = _sha256_file(dst / cfg_name)
+            if h:
+                raw_hashes[cfg_name] = h
+
+    run_manifest = {
+        "protocol_version": "1.0",
+        "target": slug,
+        "stage": stage,
+        "seed": seed,
+        "source_run_dir": str(run_dir),
+        "archived_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "db_reset_verified": db_reset_verified,
+        "workflows_yaml_sha256": raw_hashes.get("workflows.yaml"),
+        "raw_artifact_sha256s": raw_hashes,
+    }
+    (dst / "run_manifest.json").write_text(json.dumps(run_manifest, indent=2), encoding="utf-8")
+    return {"target": slug, "stage": stage, "seed": seed, "dst": str(dst), "hashed_count": len(raw_hashes), "run_manifest": run_manifest}
+
+
+def analyze_suite_core(suite_dir: Path = Path("crucible-benchmark-suite")) -> dict[str, Any]:
+    targets_root = suite_dir / "targets"
+    out_dir = suite_dir / "comparative-results"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    rows: list[dict[str, Any]] = []
+    if targets_root.is_dir():
+        for target_dir in sorted(targets_root.iterdir()):
+            if not (target_dir / "target_manifest.json").is_file():
+                continue
+            for rm_path in sorted(target_dir.glob("runs/*/*/run_manifest.json")):
+                rows.append(_analyze_run(target_dir, rm_path.parent))
+
+    csv_path = out_dir / "master_benchmark.csv"
+    json_path = out_dir / "master_benchmark.json"
+    if rows:
+        fieldnames = list(rows[0].keys())
+        with csv_path.open("w", encoding="utf-8", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=fieldnames)
+            w.writeheader()
+            w.writerows(rows)
+        json_path.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+    return {"row_count": len(rows), "csv_path": str(csv_path), "json_path": str(json_path), "rows": rows}

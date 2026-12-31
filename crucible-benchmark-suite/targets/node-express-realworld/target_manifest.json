@@ -3,29 +3,29 @@
   "repo_name": "node-express-realworld",
   "repo_path": "C:\\Users\\utkar\\.crucible\\sandboxes\\gothinkster-node-express-realworld-example-app",
   "group": "group_a_common_api",
-  "recorded_at": "2026-12-29T12:59:10+00:00",
+  "recorded_at": "2026-12-30T11:22:10+00:00",
   "target_git": {
     "commit_sha_40": "30b68e1e881462b2f4164ea09ab4c4f5699c7b0b",
     "branch": "master",
     "repo_url": "https://github.com/gothinkster/node-express-realworld-example-app",
     "last_commit_date": "2024-01-04T16:28:24+01:00",
-    "dirty_working_tree": false
+    "dirty_working_tree": true
   },
   "crucible_git": {
-    "commit_sha_40": "28a5dc56cfa605d3cb0ed1358fb1a719d9a19e8f",
+    "commit_sha_40": "4be34a4f49a43088cd5a7b63c758f935642cd446",
     "branch": "main",
     "repo_url": "https://github.com/Utkarshrana2903/crucible.git",
-    "last_commit_date": "2026-12-28T23:13:45+05:30",
+    "last_commit_date": "2026-12-30T13:03:39+05:30",
     "dirty_working_tree": true
   },
   "lockfile_sha256s": {
     "package-lock.json": "4523bc4290dff87b29ef622b174fd7d72787e79d06e35f891e69dd66240ba5ef"
   },
-  "ground_truth_language": "typescript",
-  "ground_truth_framework": "express",
+  "ground_truth_language": null,
+  "ground_truth_framework": null,
   "detected_language": "javascript",
   "detected_framework": "express",
-  "lang_fw_detection_grade": "FAIL",
+  "lang_fw_detection_grade": "N/A",
   "host_machine": {
     "os": "Windows 10",
     "machine": "AMD64",
