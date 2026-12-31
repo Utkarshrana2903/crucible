@@ -257,7 +257,7 @@ def _extract_token_from_body(body: Any) -> str | None:
         val = body.get(key)
         if isinstance(val, str) and val.strip():
             return val.strip()
-    for wrapper in ("data", "user", "auth", "result", "account", "session"):
+    for wrapper in ("data", "user", "auth", "authentication", "result", "account", "session"):
         nested = body.get(wrapper)
         if isinstance(nested, dict):
             for key in TOKEN_RESPONSE_KEYS:

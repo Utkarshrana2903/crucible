@@ -204,11 +204,19 @@ def synthesize_default_workflows(
         return (len(keywords), 0, low)
 
     for role_name, role_def in role_catalog.roles.items():
-        role_actions = [
+        _diag_suffixes = ("/ping", "/test", "/health", "/healthz", "/ready", "/readyz", "/metrics", "/status")
+        _all_role_actions = [
             act
             for act in role_catalog.actions_for_role(role_name)
             if not _is_auth_or_health_path(act.path)
         ]
+        _domain_actions = [
+            act
+            for act in _all_role_actions
+            if act.path.strip("/")
+            and not any(act.path.lower().rstrip("/").endswith(suf) for suf in _diag_suffixes)
+        ]
+        role_actions = _domain_actions or _all_role_actions
         if not role_actions:
             continue
 
@@ -512,26 +520,35 @@ class WorkflowEngine:
         session: ActorSession,
         consumed_event: WorldEvent | None,
     ) -> Any:
+        snake_name = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", field_name)
+        snake_name = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", snake_name).lower()
+        candidates = (field_name,) if snake_name == field_name else (field_name, snake_name)
+        is_id_field = any(c.endswith("_id") or c == "id" for c in candidates)
+
         # 1. Consumed WorldEvent payload takes highest precedence (cross-role handoff!)
-        if consumed_event is not None and field_name in consumed_event.payload:
-            return consumed_event.payload[field_name]
+        if consumed_event is not None:
+            for cand in candidates:
+                if cand in consumed_event.payload:
+                    return consumed_event.payload[cand]
 
         # 2. Actor session memory
-        if session.memory.has_var(field_name):
-            return session.memory.get_var(field_name)
+        for cand in candidates:
+            if session.memory.has_var(cand):
+                return session.memory.get_var(cand)
 
         # 3. Selected live catalog item
         selected = session.memory.get_var("selected_item")
         if isinstance(selected, dict):
-            if field_name in selected and selected[field_name] is not None:
-                return selected[field_name]
-            if field_name.endswith("_id") or field_name == "id":
+            for cand in candidates:
+                if cand in selected and selected[cand] is not None:
+                    return selected[cand]
+            if is_id_field:
                 item_id = extract_item_id(selected)
                 if item_id is not None:
                     return item_id
 
         # 4. Generic fallback from consumed event or memory selected_item_id
-        if field_name.endswith("_id") or field_name == "id":
+        if is_id_field:
             if consumed_event is not None and consumed_event.payload.get("id") is not None:
                 return consumed_event.payload["id"]
             if session.memory.has_var("selected_item_id"):
@@ -1075,7 +1092,14 @@ class WorkflowEngine:
                     "resource_id": primary_id,
                 }
                 if del_ep is not None:
-                    del_path = re.sub(r"\{[^}]+\}", str(primary_id), del_ep.path, count=1)
+                    _base_p = urlparse(getattr(getattr(self, "toolkit", None), "base_url", "") or "").path.rstrip("/")
+                    _req_p = urlparse(getattr(http_event, "url", "") or "").path.rstrip("/")
+                    if _base_p and _req_p.startswith(_base_p + "/"):
+                        _req_p = _req_p[len(_base_p):]
+                    if _req_p and "{" not in _req_p:
+                        del_path = f"{_req_p}/{primary_id}"
+                    else:
+                        del_path = re.sub(r"\{[^}]+\}$", str(primary_id), del_ep.path.rstrip("/"))
                     record_entry["delete_endpoint_id"] = del_ep.id
                     record_entry["delete_path"] = del_path
                 session.record.created_resources.append(record_entry)
@@ -1353,6 +1377,17 @@ class WorkflowEngine:
 
             # Ground actor memory from live API response
             emitted_payload = await self._extract_response_state(ep, session, http_event)
+
+            # Avoid duplicate DELETE calls during retire_population() when workflow already deleted the resource
+            if ep.method == HTTPMethod.DELETE and session.record.created_resources:
+                _base_p = urlparse(getattr(getattr(self, "toolkit", None), "base_url", "") or "").path.rstrip("/")
+                _req_p = urlparse(getattr(http_event, "url", "") or "").path.rstrip("/")
+                if _base_p and _req_p.startswith(_base_p + "/"):
+                    _req_p = _req_p[len(_base_p):]
+                session.record.created_resources = [
+                    r for r in session.record.created_resources
+                    if (r.get("delete_path") or "").rstrip("/") != _req_p
+                ]
 
             # Evaluate optional verification hook via Stage 4 AST sandbox
             hook_passed: bool | None = None

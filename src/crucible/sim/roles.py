@@ -78,7 +78,7 @@ CONSUMER_ROLES: frozenset[str] = frozenset(
 ROLE_SCHEMA_FIELD_NAMES: tuple[str, ...] = ("role", "account_type", "user_type", "actor_role")
 
 REGISTER_HINTS: tuple[str, ...] = ("/register", "/signup", "/sign-up")
-LOGIN_HINTS: tuple[str, ...] = ("/login", "/signin", "/sign-in", "/token")
+LOGIN_HINTS: tuple[str, ...] = ("/login", "/signin", "/sign-in", "/token", "/authenticate")
 PROFILE_HINTS: tuple[str, ...] = ("/auth/me", "/me", "/profile", "/account")
 VERSION_SEGMENT_RE = re.compile(r"^(api|v\d+)$", re.IGNORECASE)
 PARAM_SEGMENT_RE = re.compile(r"^\{[^}]+\}$")
@@ -270,20 +270,20 @@ def _derive_action_id(ep: EndpointNode, existing_ids: set[str]) -> str:
 
 
 def _is_register_endpoint(ep: EndpointNode) -> bool:
-    return ep.method == HTTPMethod.POST and any(h in ep.path.lower() for h in REGISTER_HINTS)
+    return bool(ep.path.strip("/")) and ep.method == HTTPMethod.POST and any(h in ep.path.lower() for h in REGISTER_HINTS)
 
 
 def _is_login_endpoint(ep: EndpointNode) -> bool:
-    return ep.method == HTTPMethod.POST and any(h in ep.path.lower() for h in LOGIN_HINTS)
+    return bool(ep.path.strip("/")) and ep.method == HTTPMethod.POST and any(h in ep.path.lower() for h in LOGIN_HINTS)
 
 
 def _is_profile_endpoint(ep: EndpointNode) -> bool:
-    return ep.method == HTTPMethod.GET and any(ep.path.lower().endswith(h) for h in PROFILE_HINTS)
+    return bool(ep.path.strip("/")) and ep.method == HTTPMethod.GET and any(ep.path.lower().endswith(h) for h in PROFILE_HINTS)
 
 
 def _is_delete_account_endpoint(ep: EndpointNode) -> bool:
     low = ep.path.lower()
-    return ep.method == HTTPMethod.DELETE and (
+    return bool(ep.path.strip("/")) and ep.method == HTTPMethod.DELETE and (
         any(low.endswith(h) for h in PROFILE_HINTS) or low.endswith("/users/me")
     )
 
