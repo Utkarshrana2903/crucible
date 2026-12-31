@@ -643,6 +643,9 @@ class PopulationFactory:
         if not always_login and (session.memory.has_var("auth_token") or session.memory.cookies):
             session.record.status = ActorStatus.AUTHENTICATED
             session.record.session_state["authenticated"] = True
+            session.record.session_state["reused_register_token"] = True
+            if verify_profile:
+                await self.verify_actor_profile(session)
             return True
 
         ep = self.graph.get_endpoint(login_ep_id)
@@ -799,6 +802,7 @@ class PopulationFactory:
         *,
         concurrency: int = 10,
         verify_profile: bool = False,
+        always_login: bool = False,
         manifest_path: Path | None = None,
     ) -> list[ActorSession]:
         """Generate, register, and authenticate a bounded multi-role population with isolated sessions."""
@@ -809,7 +813,11 @@ class PopulationFactory:
             async with sem:
                 registered = await self.register_actor(session)
                 if registered:
-                    await self.authenticate_actor(session, verify_profile=verify_profile)
+                    await self.authenticate_actor(
+                        session,
+                        always_login=always_login,
+                        verify_profile=verify_profile,
+                    )
 
         await asyncio.gather(*(_provision_one(s) for s in sessions))
 

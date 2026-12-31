@@ -185,7 +185,16 @@ async def run_workspace_discovery(
     wf_path = repo_path / ".crucible" / "workflows.yaml"
 
     role_catalog = load_or_infer_role_catalog(graph, roles_path, force_refresh=refresh_roles)
-    wf_catalog = load_or_synthesize_workflows(graph, role_catalog, wf_path, force_refresh=refresh_workflows)
+    auto_refreshed_roles = False
+    if graph.endpoints and not role_catalog.actions:
+        role_catalog = load_or_infer_role_catalog(graph, roles_path, force_refresh=True)
+        auto_refreshed_roles = True
+    wf_catalog = load_or_synthesize_workflows(
+        graph,
+        role_catalog,
+        wf_path,
+        force_refresh=(refresh_workflows or auto_refreshed_roles),
+    )
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
 
     return {
@@ -487,7 +496,10 @@ def save_workflows_payload(repo_path: Path, payload: dict[str, Any]) -> dict[str
 
 def resynthesize_workflows_sync(repo_path: Path) -> dict[str, Any]:
     graph = _load_graph(repo_path)
-    role_cat = load_or_infer_role_catalog(graph, repo_path / ".crucible" / "roles.yaml", force_refresh=False)
+    roles_path = repo_path / ".crucible" / "roles.yaml"
+    role_cat = load_or_infer_role_catalog(graph, roles_path, force_refresh=False)
+    if graph.endpoints and not role_cat.actions:
+        role_cat = load_or_infer_role_catalog(graph, roles_path, force_refresh=True)
     wf_path = repo_path / ".crucible" / "workflows.yaml"
     wf_cat = load_or_synthesize_workflows(graph, role_cat, wf_path, force_refresh=True)
     return {"exists": True, **wf_cat.model_dump(mode="json")}

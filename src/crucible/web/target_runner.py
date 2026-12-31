@@ -453,36 +453,74 @@ def detect_workspace_runtime(repo_path: Path) -> dict[str, Any]:
 
 
 def _bootstrap_env(repo_path: Path, log_fn: Any) -> bool:
+    import secrets as _secrets
+
     env_path = repo_path / ".env"
-    if env_path.is_file():
-        return False
-    src_name = next((c for c in ENV_EXAMPLE_CANDIDATES if (repo_path / c).is_file()), None)
-    if not src_name:
-        return False
-    lines = (repo_path / src_name).read_text(encoding="utf-8", errors="ignore").splitlines()
-    out: list[str] = []
-    filled = 0
-    for ln in lines:
-        stripped = ln.strip()
-        if not stripped or stripped.startswith("#") or "=" not in ln:
-            out.append(ln)
+    changed = False
+
+    if not env_path.is_file():
+        src_name = next((c for c in ENV_EXAMPLE_CANDIDATES if (repo_path / c).is_file()), None)
+        if src_name:
+            lines = (repo_path / src_name).read_text(encoding="utf-8", errors="ignore").splitlines()
+            out: list[str] = []
+            filled = 0
+            for ln in lines:
+                stripped = ln.strip()
+                if not stripped or stripped.startswith("#") or "=" not in ln:
+                    out.append(ln)
+                    continue
+                k, v = ln.split("=", 1)
+                if v.strip() == "":
+                    uk = k.strip().upper()
+                    if any(tok in uk for tok in ("SECRET", "JWT", "TOKEN", "PASS", "KEY")):
+                        out.append(f"{k.strip()}=crucible-local-dev-secret-key-change-me")
+                        filled += 1
+                    elif uk == "NODE_ENV":
+                        out.append(f"{k.strip()}=development")
+                        filled += 1
+                    else:
+                        out.append(ln)
+                else:
+                    out.append(ln)
+            env_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+            log_fn(f"[crucible] Bootstrapped .env from {src_name} ({filled} empty dev defaults filled)")
+            changed = True
+
+    # Also auto-fill required Docker Compose interpolation variables like ${Jwt__SigningKey:?...}
+    req_vars: list[str] = []
+    for cname in ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"):
+        cpath = repo_path / cname
+        if not cpath.is_file():
             continue
-        k, v = ln.split("=", 1)
-        if v.strip() == "":
-            uk = k.strip().upper()
-            if any(tok in uk for tok in ("SECRET", "JWT", "TOKEN", "PASS", "KEY")):
-                out.append(f"{k.strip()}=crucible-local-dev-secret-key-change-me")
-                filled += 1
-            elif uk == "NODE_ENV":
-                out.append(f"{k.strip()}=development")
-                filled += 1
-            else:
-                out.append(ln)
-        else:
-            out.append(ln)
-    env_path.write_text("\n".join(out) + "\n", encoding="utf-8")
-    log_fn(f"[crucible] Bootstrapped .env from {src_name} ({filled} empty dev defaults filled)")
-    return True
+        ctext = cpath.read_text(encoding="utf-8", errors="ignore")
+        for var in re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*):?\?[^}]*\}", ctext):
+            if var not in req_vars:
+                req_vars.append(var)
+
+    if req_vars:
+        existing_lines = (
+            env_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+            if env_path.is_file()
+            else []
+        )
+        existing_nonempty: set[str] = set()
+        for ln in existing_lines:
+            st = ln.strip()
+            if st and not st.startswith("#") and "=" in st:
+                k, v = st.split("=", 1)
+                if v.strip():
+                    existing_nonempty.add(k.strip())
+        added: list[str] = []
+        for var in req_vars:
+            if var not in existing_nonempty:
+                existing_lines.append(f"{var}={_secrets.token_hex(32)}")
+                added.append(var)
+        if added:
+            env_path.write_text("\n".join(existing_lines) + "\n", encoding="utf-8")
+            log_fn(f"[crucible] Auto-filled {len(added)} required Compose variable(s) in .env: {', '.join(added)}")
+            changed = True
+
+    return changed
 
 
 def _classify_failure(logs: list[str], *, det: dict[str, Any] | None = None) -> dict[str, Any] | None:

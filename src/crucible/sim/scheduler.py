@@ -387,6 +387,21 @@ class WaveSimulationScheduler:
         if not workflows or not sessions:
             return []
 
+        active_sessions = [
+            s for s in sessions if getattr(s.record, "status", None) != ActorStatus.FAILED
+        ]
+        skipped_failed = len(sessions) - len(active_sessions)
+        if skipped_failed:
+            self.notes.append(
+                f"Skipped {skipped_failed} actor(s) that failed registration/authentication."
+            )
+        if not active_sessions:
+            self.notes.append(
+                "All provisioned actors failed registration/authentication; skipping workflow execution."
+            )
+            return []
+        sessions = active_sessions
+
         deadline = (
             asyncio.get_running_loop().time() + self.duration_seconds
             if self.duration_seconds is not None
