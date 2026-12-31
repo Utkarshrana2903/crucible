@@ -961,7 +961,7 @@ class WorkflowEngine:
                         )
                 return emitted_payload
 
-            session.memory.set_var("last_catalog", catalog_items)
+            session.memory.set_var("last_catalog", catalog_items[:100])
             visited = set(session.memory.get_var("visited_item_ids", []))
             if self.intelligence is not None:
                 decision = await self.intelligence.select_item(session.record, catalog_items, exclude_ids=visited)
@@ -1141,9 +1141,21 @@ class WorkflowEngine:
         session.mark_active()
         active_corr_id = correlation_id or f"corr_{uuid4().hex[:10]}"
         steps_executed = 0
+        created_in_workflow = False
+        abandoning_cleanup_only = False
 
         for step in role_steps:
-            if respect_abandonment and steps_executed > 0:
+            _peek_action, _peek_ep = self._resolve_action_and_endpoint(step)
+            _peek_method = (
+                str(getattr(_peek_ep.method, "value", _peek_ep.method)).upper()
+                if _peek_ep is not None
+                else ""
+            )
+            _is_cleanup_delete = _peek_method == "DELETE" and not step.waits_for_event
+            if abandoning_cleanup_only:
+                if not _is_cleanup_delete:
+                    continue
+            elif respect_abandonment and steps_executed > 0 and not (_is_cleanup_delete and created_in_workflow):
                 last_lat = float(session.memory.recent_history[-1].get("latency_ms", 0.0)) if session.memory.recent_history else 0.0
                 cont = self.policy.decide_continue_session(
                     session.record,
@@ -1153,7 +1165,12 @@ class WorkflowEngine:
                 )
                 if not cont.value:
                     result.abandoned = True
-                    break
+                    if created_in_workflow:
+                        abandoning_cleanup_only = True
+                        if not _is_cleanup_delete:
+                            continue
+                    else:
+                        break
 
             consumed_event: WorldEvent | None = None
             if step.waits_for_event:
@@ -1347,6 +1364,10 @@ class WorkflowEngine:
                 steps_executed += 1
                 if http_event.status_code is not None and http_event.status_code in step.expected_statuses:
                     step_ok = True
+                    if _method_str == "POST":
+                        created_in_workflow = True
+                    elif _method_str == "DELETE":
+                        created_in_workflow = False
                     break
                 if attempt < max_attempts:
                     await asyncio.sleep(0.02 * attempt)

@@ -115,10 +115,31 @@ class AgentMemory:
         max_consecutive = 2 if impatience >= 0.75 else 4
         return self.consecutive_errors >= max_consecutive
 
+    @staticmethod
+    def _compact_snapshot_value(value: Any, *, depth: int = 0) -> Any:
+        if isinstance(value, str):
+            return value if len(value) <= 256 else f"{value[:200]}...<{len(value)} chars>"
+        if isinstance(value, list):
+            if (
+                depth >= 1
+                or len(value) > 10
+                or (len(value) > 3 and any(isinstance(x, (dict, list)) for x in value[:4]))
+            ):
+                return {"_truncated": True, "type": "list", "len": len(value)}
+            return [AgentMemory._compact_snapshot_value(x, depth=depth + 1) for x in value]
+        if isinstance(value, dict):
+            if depth >= 2 or len(value) > 15:
+                return {"_truncated": True, "type": "dict", "keys": len(value)}
+            return {
+                k: ("***" if _is_sensitive_key(str(k)) else AgentMemory._compact_snapshot_value(v, depth=depth + 1))
+                for k, v in value.items()
+            }
+        return value
+
     def snapshot(self) -> dict[str, Any]:
-        """Return a JSON-serializable, secret-redacted state snapshot for trace logging."""
+        """Return a compact, JSON-serializable, secret-redacted state snapshot for trace logging."""
         redacted_vars = {
-            k: ("***" if _is_sensitive_key(k) else v)
+            k: ("***" if _is_sensitive_key(k) else self._compact_snapshot_value(v))
             for k, v in self.variables.items()
         }
         return {

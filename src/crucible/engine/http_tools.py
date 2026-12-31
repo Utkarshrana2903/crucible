@@ -213,6 +213,23 @@ def redact_trace_event(event: HTTPTraceEvent) -> HTTPTraceEvent:
     )
 
 
+def _serialize_and_append_trace(
+    trace_file: Path,
+    event: HTTPTraceEvent,
+    *,
+    redact_credentials: bool,
+) -> None:
+    out_event = redact_trace_event(event) if redact_credentials else event
+    line = out_event.model_dump_json() + "\n"
+    try:
+        with trace_file.open("a", encoding="utf-8") as fh:
+            fh.write(line)
+    except FileNotFoundError:
+        trace_file.parent.mkdir(parents=True, exist_ok=True)
+        with trace_file.open("a", encoding="utf-8") as fh:
+            fh.write(line)
+
+
 class AsyncTraceWriter:
     """Coroutine-safe JSONL trace writer shared across concurrent agents."""
 
@@ -223,9 +240,13 @@ class AsyncTraceWriter:
         self.trace_file.parent.mkdir(parents=True, exist_ok=True)
 
     async def write(self, event: HTTPTraceEvent) -> None:
-        out_event = redact_trace_event(event) if self.redact_credentials else event
         async with self._lock:
-            append_trace_event(self.trace_file, out_event)
+            await asyncio.to_thread(
+                _serialize_and_append_trace,
+                self.trace_file,
+                event,
+                redact_credentials=self.redact_credentials,
+            )
 
 
 
