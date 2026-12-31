@@ -31,6 +31,10 @@ DEFAULT_OPENAPI_PATHS: tuple[str, ...] = (
     "/api/swagger.json",
     "/v3/api-docs",
     "/api-docs/openapi.json",
+    "/swagger/v1/swagger.json",
+    "/openapi/v1.json",
+    "/swagger/v2/swagger.json",
+    "/api/swagger/v1/swagger.json",
     "/docs-json",
 )
 
