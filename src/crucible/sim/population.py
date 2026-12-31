@@ -527,6 +527,10 @@ class PopulationFactory:
             session.record.status = ActorStatus.REGISTERED
             session.record.session_state["registration_skipped"] = "seeded_account"
             return True
+        if (session.role_definition.static_token or "").strip():
+            session.record.status = ActorStatus.REGISTERED
+            session.record.session_state["registration_skipped"] = "static_token"
+            return True
         reg_ep_id = session.role_definition.register_endpoint_id
         if not reg_ep_id:
             session.record.status = ActorStatus.REGISTERED
@@ -614,6 +618,20 @@ class PopulationFactory:
         """Step 3 (Authenticate): Obtain an isolated actor-specific session token or cookie."""
         if session.record.status == ActorStatus.FAILED:
             return False
+
+        static_tok = (session.role_definition.static_token or "").strip()
+        if static_tok:
+            static_hdr = (session.role_definition.static_header or "Authorization").strip() or "Authorization"
+            val = static_tok
+            if static_hdr.lower() == "authorization" and not val.lower().startswith(("bearer ", "basic ", "token ")):
+                val = f"Bearer {val}"
+            session.memory.set_var("auth_token", static_tok)
+            session.memory.set_var("static_auth_header", static_hdr)
+            session.memory.set_var("static_auth_token_value", val)
+            session.record.status = ActorStatus.AUTHENTICATED
+            session.record.session_state["authenticated"] = True
+            session.record.session_state["auth_mode"] = "static_token"
+            return True
 
         login_ep_id = session.role_definition.login_endpoint_id
         if not login_ep_id:

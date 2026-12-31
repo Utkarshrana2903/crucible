@@ -415,16 +415,30 @@ class CrucibleHTTPToolkit:
             )
             lower_headers.add("cookie")
 
+        # Auto-inject role-configured static auth header even when OpenAPI reported auth_scheme == NONE
+        if not skip_auto_auth and memory.has_var("static_auth_token_value"):
+            _sh_name = str(memory.get_var("static_auth_header") or "Authorization").strip() or "Authorization"
+            _sh_val = str(memory.get_var("static_auth_token_value"))
+            if _sh_name.lower() not in lower_headers:
+                resolved_headers[_sh_name] = _sh_val
+                lower_headers.add(_sh_name.lower())
+
         # Auto-inject stored auth token if the endpoint requires auth and headers didn't specify one
         if not skip_auto_auth and auth_scheme != AuthSchemeType.NONE and memory.has_var("auth_token"):
             token_val = str(memory.get_var("auth_token"))
             if auth_scheme == AuthSchemeType.BEARER_JWT and "authorization" not in lower_headers:
-                _auth_prefix = str(memory.get_var("auth_header_prefix") or getattr(self, "_learned_auth_prefix", None) or "Bearer")
-                resolved_headers["Authorization"] = f"{_auth_prefix} {token_val}"
+                if token_val.lower().startswith(("bearer ", "basic ", "token ")):
+                    resolved_headers["Authorization"] = token_val
+                else:
+                    _auth_prefix = str(memory.get_var("auth_header_prefix") or getattr(self, "_learned_auth_prefix", None) or "Bearer")
+                    resolved_headers["Authorization"] = f"{_auth_prefix} {token_val}"
+                lower_headers.add("authorization")
             elif auth_scheme == AuthSchemeType.BASIC and "authorization" not in lower_headers:
-                resolved_headers["Authorization"] = f"Basic {token_val}"
+                resolved_headers["Authorization"] = token_val if token_val.lower().startswith("basic ") else f"Basic {token_val}"
+                lower_headers.add("authorization")
             elif auth_scheme == AuthSchemeType.API_KEY_HEADER and "x-api-key" not in lower_headers:
                 resolved_headers["X-API-Key"] = token_val
+                lower_headers.add("x-api-key")
 
         _ep_key = endpoint_id or f"{method.value}:{path}"
         if not skip_auto_auth and not is_auth_step and memory.has_var("auth_token"):

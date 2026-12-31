@@ -63,6 +63,8 @@ class RoleDefinition(BaseModel):
     delete_account_endpoint_id: str | None = None
     registration_payload_overrides: dict[str, Any] = Field(default_factory=dict)
     seeded_accounts: list[dict[str, str]] = Field(default_factory=list)
+    static_token: str | None = None
+    static_header: str = "Authorization"
     permissions: list[str] = Field(default_factory=list)
     endpoint_ids: list[str] = Field(default_factory=list)
     confidence: float = Field(default=0.8, ge=0.0, le=1.0)

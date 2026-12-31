@@ -334,14 +334,23 @@ async def test_role_auth(
         profile_ep_id = getattr(role_def, "profile_endpoint_id", None)
         ep_node = next((e for e in graph.endpoints if e.id == profile_ep_id), None) if profile_ep_id else None
         if ep_node is None:
-            ep_node = next((e for e in graph.endpoints if str(e.method).upper().endswith("GET")), None)
+            ep_node = next(
+                (
+                    e
+                    for e in graph.endpoints
+                    if str(e.method).upper().endswith("GET") and e.path != "/" and "{" not in e.path
+                ),
+                None,
+            ) or next((e for e in graph.endpoints if str(e.method).upper().endswith("GET")), None)
         probe_path = ep_node.path if ep_node else "/health"
         headers: dict[str, str] = {}
-        if auth_mode == "static_token" and static_token:
-            val = static_token.strip()
-            if static_header.lower() == "authorization" and not val.lower().startswith(("bearer ", "basic ", "token ")):
+        eff_token = (static_token or getattr(role_def, "static_token", None) or "").strip()
+        eff_header = (static_header or getattr(role_def, "static_header", None) or "Authorization").strip() or "Authorization"
+        if auth_mode == "static_token" and eff_token:
+            val = eff_token
+            if eff_header.lower() == "authorization" and not val.lower().startswith(("bearer ", "basic ", "token ")):
                 val = f"Bearer {val}"
-            headers[static_header] = val
+            headers[eff_header] = val
 
         async with httpx.AsyncClient(base_url=url, timeout=httpx.Timeout(10.0), follow_redirects=True) as client:
             resp = await client.get(probe_path, headers=headers)

@@ -72,7 +72,13 @@ export function DiscoveryAuthView({
 
   useEffect(() => {
     if (!activeRole) return;
-    if (Array.isArray(activeRole.seeded_accounts) && activeRole.seeded_accounts.length > 0) {
+    const savedTok = typeof activeRole.static_token === "string" ? activeRole.static_token : "";
+    const savedHdr = typeof activeRole.static_header === "string" && activeRole.static_header ? activeRole.static_header : "Authorization";
+    setStaticToken(savedTok);
+    setStaticHeader(savedHdr);
+    if (savedTok) {
+      setAuthMode("static_token");
+    } else if (Array.isArray(activeRole.seeded_accounts) && activeRole.seeded_accounts.length > 0) {
       setAuthMode("seeded");
     } else if (activeRole.register_endpoint_id || activeRole.login_endpoint_id) {
       setAuthMode("dynamic");
@@ -421,7 +427,13 @@ export function DiscoveryAuthView({
                     <button
                       key={m.id}
                       type="button"
-                      onClick={() => setAuthMode(m.id as any)}
+                      onClick={() => {
+                        setAuthMode(m.id as any);
+                        if (m.id !== "static_token" && activeRole.static_token) {
+                          setStaticToken("");
+                          updateRoleField("static_token", null);
+                        }
+                      }}
                       className={`px-2.5 py-2 rounded border text-xs font-medium cursor-pointer transition ${
                         authMode === m.id
                           ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
@@ -469,17 +481,25 @@ export function DiscoveryAuthView({
                     <input
                       type="text"
                       value={staticHeader}
-                      onChange={(e) => setStaticHeader(e.target.value)}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setStaticHeader(v);
+                        updateRoleField("static_header", v || "Authorization");
+                      }}
                       className="w-full mono-num text-xs rounded border border-white/10 bg-[#15181E] px-2.5 py-1.5 text-white"
                     />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="block text-[11px] text-slate-400 mb-1">Bearer Token / API Key</label>
+                    <label className="block text-[11px] text-slate-400 mb-1">Bearer Token / Basic Auth / API Key</label>
                     <input
                       type="password"
                       value={staticToken}
-                      onChange={(e) => setStaticToken(e.target.value)}
-                      placeholder="paste token or API key for 1-Agent Test..."
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setStaticToken(v);
+                        updateRoleField("static_token", v || null);
+                      }}
+                      placeholder="Basic <base64>, Bearer <jwt>, or API key (saved to roles.yaml)"
                       className="w-full mono-num text-xs rounded border border-white/10 bg-[#15181E] px-2.5 py-1.5 text-white"
                     />
                   </div>
