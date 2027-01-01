@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import gzip
 import hashlib
 import json
 import os
@@ -39,6 +40,63 @@ LOCKFILE_CANDIDATES = (
 )
 
 MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+
+def _link_or_copy(src: str | Path, dst: str | Path) -> str:
+    """Zero-copy NTFS/POSIX hard link on same filesystem; falls back to shutil.copy2 across drives."""
+    src_p = Path(src)
+    dst_p = Path(dst)
+    dst_p.parent.mkdir(parents=True, exist_ok=True)
+    if dst_p.exists() or dst_p.is_symlink():
+        try:
+            if src_p.resolve() == dst_p.resolve() or os.path.samefile(src_p, dst_p):
+                return str(dst_p)
+        except OSError:
+            pass
+        dst_p.unlink()
+    try:
+        os.link(src_p, dst_p)
+        return str(dst_p)
+    except OSError:
+        shutil.copy2(src_p, dst_p)
+        return str(dst_p)
+
+
+def _find_traces_file(run_dir: Path) -> Path | None:
+    for name in ("traces.jsonl", "traces.jsonl.gz"):
+        cand = run_dir / name
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _open_trace_reader(traces_path: Path):
+    if traces_path.suffix == ".gz":
+        return gzip.open(traces_path, "rt", encoding="utf-8", errors="replace")
+    return traces_path.open("r", encoding="utf-8", errors="replace")
+
+
+def compress_traces_file(run_dir: Path) -> dict[str, Any]:
+    """Losslessly gzip a run's traces.jsonl -> traces.jsonl.gz and remove the uncompressed copy."""
+    src = run_dir / "traces.jsonl"
+    dst = run_dir / "traces.jsonl.gz"
+    if not src.is_file():
+        return {"run_dir": str(run_dir), "status": "skipped", "reason": "no traces.jsonl"}
+    orig_bytes = src.stat().st_size
+    tmp = run_dir / "traces.jsonl.gz.tmp"
+    with src.open("rb") as fin, gzip.open(tmp, "wb", compresslevel=6) as fout:
+        shutil.copyfileobj(fin, fout, length=1024 * 1024)
+    tmp.replace(dst)
+    new_bytes = dst.stat().st_size
+    src.unlink()
+    return {
+        "run_dir": str(run_dir),
+        "status": "compressed",
+        "orig_mb": round(orig_bytes / (1024 * 1024), 2),
+        "new_mb": round(new_bytes / (1024 * 1024), 2),
+        "saved_mb": round((orig_bytes - new_bytes) / (1024 * 1024), 2),
+    }
 
 
 def _sha256_file(path: Path) -> str | None:
@@ -294,9 +352,9 @@ def _analyze_run(target_dir: Path, run_dir: Path) -> dict[str, Any]:
     entity_actors: dict[str, set[str]] = defaultdict(set)
     entity_writes: dict[str, list[tuple[float, float, str]]] = defaultdict(list)
 
-    traces_path = run_dir / "traces.jsonl"
-    if traces_path.is_file():
-        with traces_path.open("r", encoding="utf-8", errors="replace") as fh:
+    traces_path = _find_traces_file(run_dir)
+    if traces_path is not None:
+        with _open_trace_reader(traces_path) as fh:
             for line in fh:
                 line = line.strip()
                 if not line:
@@ -513,6 +571,7 @@ def archive_run(
     copy_files = [
         "sim_manifest.json",
         "traces.jsonl",
+        "traces.jsonl.gz",
         "verification.json",
         "report.md",
         "resource_metrics.csv",
@@ -523,26 +582,26 @@ def archive_run(
     for fname in copy_files:
         src = run_dir / fname
         if src.is_file():
-            shutil.copy2(src, dst / fname)
+            _link_or_copy(src, dst / fname)
             h = _sha256_file(dst / fname)
             if h:
                 raw_hashes[fname] = h
 
     # Copy PDFs and reproducers if present
     for pdf in run_dir.glob("*.pdf"):
-        shutil.copy2(pdf, dst / pdf.name)
+        _link_or_copy(pdf, dst / pdf.name)
         h = _sha256_file(dst / pdf.name)
         if h:
             raw_hashes[pdf.name] = h
     if (run_dir / "reproducers").is_dir():
-        shutil.copytree(run_dir / "reproducers", dst / "reproducers", dirs_exist_ok=True)
+        shutil.copytree(run_dir / "reproducers", dst / "reproducers", copy_function=_link_or_copy, dirs_exist_ok=True)
 
     # Copy .crucible/api_graph.json, roles.yaml, workflows.yaml from parent .crucible dir
     crucible_dir = run_dir.parent.parent
     for cfg_name in ("api_graph.json", "roles.yaml", "workflows.yaml"):
         src_cfg = crucible_dir / cfg_name
         if src_cfg.is_file():
-            shutil.copy2(src_cfg, dst / cfg_name)
+            _link_or_copy(src_cfg, dst / cfg_name)
             h = _sha256_file(dst / cfg_name)
             if h:
                 raw_hashes[cfg_name] = h
@@ -731,6 +790,7 @@ def archive_run_core(
     copy_files = [
         "sim_manifest.json",
         "traces.jsonl",
+        "traces.jsonl.gz",
         "verification.json",
         "report.md",
         "resource_metrics.csv",
@@ -741,24 +801,24 @@ def archive_run_core(
     for fname in copy_files:
         src = run_dir / fname
         if src.is_file():
-            shutil.copy2(src, dst / fname)
+            _link_or_copy(src, dst / fname)
             h = _sha256_file(dst / fname)
             if h:
                 raw_hashes[fname] = h
 
     for pdf in run_dir.glob("*.pdf"):
-        shutil.copy2(pdf, dst / pdf.name)
+        _link_or_copy(pdf, dst / pdf.name)
         h = _sha256_file(dst / pdf.name)
         if h:
             raw_hashes[pdf.name] = h
     if (run_dir / "reproducers").is_dir():
-        shutil.copytree(run_dir / "reproducers", dst / "reproducers", dirs_exist_ok=True)
+        shutil.copytree(run_dir / "reproducers", dst / "reproducers", copy_function=_link_or_copy, dirs_exist_ok=True)
 
     crucible_dir = run_dir.parent.parent
     for cfg_name in ("api_graph.json", "roles.yaml", "workflows.yaml"):
         src_cfg = crucible_dir / cfg_name
         if src_cfg.is_file():
-            shutil.copy2(src_cfg, dst / cfg_name)
+            _link_or_copy(src_cfg, dst / cfg_name)
             h = _sha256_file(dst / cfg_name)
             if h:
                 raw_hashes[cfg_name] = h
