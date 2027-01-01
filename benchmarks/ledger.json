@@ -1,0 +1,4315 @@
+{
+  "schema_version": "2.0",
+  "protocol_version": "1.0",
+  "generated_at": "2027-01-01T19:29:02+00:00",
+  "crucible_commit_sha": "72a9b7548b89b05da1ca1c479e37afd878309aa2",
+  "environment": {
+    "os": "Windows-10-10.0.26300-SP0",
+    "machine": "AMD64",
+    "cpu_model": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "cpu_logical_cores": 12,
+    "ram_gb": 15.7,
+    "python_version": "3.11.9",
+    "docker_version": "Docker version 29.10.1, build c48360f",
+    "topology": "single-host local Docker containers (127.0.0.1)"
+  },
+  "totals": {
+    "repositories_tested": 9,
+    "external_repositories": 6,
+    "internal_repositories": 3,
+    "repositories": [
+      "aspnetcore-realworld",
+      "dromikos",
+      "fastapi-template",
+      "go-gin-realworld",
+      "jhipster-sample-app",
+      "logeon",
+      "node-express-realworld",
+      "sieve",
+      "spring-petclinic-rest"
+    ],
+    "total_runs": 52,
+    "completed_runs": 47,
+    "degraded_runs": 1,
+    "aborted_runs": 4,
+    "cumulative_actors": 68481,
+    "total_requests": 1002104,
+    "workflows_completed": 145933,
+    "workflows_abandoned": 23475,
+    "world_bus_events_processed": 58029,
+    "findings": {
+      "observations": 221,
+      "unique_findings": 103,
+      "reproducers_generated": 103,
+      "reproducers_executed": 0,
+      "reproduced": 0,
+      "confirmed_defects": 0,
+      "false_positives": 5,
+      "inconclusive": 0,
+      "pending_validation": 98
+    }
+  },
+  "flagship_run_ids": [
+    "sim_20270101_223259",
+    "sim_20261228_094336",
+    "sim_20261229_113532",
+    "sim_20261230_184402",
+    "sim_20261231_231738",
+    "sim_20261227_121606",
+    "sim_20261230_131242",
+    "sim_20261229_132657",
+    "sim_20261231_115412"
+  ],
+  "runs": [
+    {
+      "run_id": "sim_20270101_225445",
+      "workspace_name": "aspnetcore-realworld",
+      "started_at": "2027-01-01T17:24:45.976627Z",
+      "target_commit_sha": "94e18d8c8d8f98e989d72307401d3bc0ec8bf3e5",
+      "execution_status": "COMPLETED",
+      "run_class": "scale",
+      "config": {
+        "rounds": 20,
+        "concurrency": 10,
+        "rps_limit": 200,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 100,
+      "total_requests": 14357,
+      "achieved_rps": 47.28,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 65.52,
+        "p95": 233.5,
+        "p99": 508.17
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 2048,
+        "completed": 2014,
+        "abandoned": 34
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "FAILED",
+        "raw_counts": {
+          "critical": 4,
+          "high": 0,
+          "warn": 1
+        },
+        "post_triage_status": "PASSED_POST_TRIAGE",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 4
+      }
+    },
+    {
+      "run_id": "sim_20270101_223259",
+      "workspace_name": "aspnetcore-realworld",
+      "started_at": "2027-01-01T17:02:59.566420Z",
+      "target_commit_sha": "94e18d8c8d8f98e989d72307401d3bc0ec8bf3e5",
+      "execution_status": "COMPLETED",
+      "run_class": "scale",
+      "config": {
+        "rounds": 20,
+        "concurrency": 20,
+        "rps_limit": 200,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 500,
+      "total_requests": 64450,
+      "achieved_rps": 54.94,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 57.82,
+        "p95": 385.66,
+        "p99": 1118.57
+      },
+      "error_rate_pct": 0.6,
+      "workflows": {
+        "started": 9116,
+        "completed": 8885,
+        "abandoned": 231
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "FAILED",
+        "raw_counts": {
+          "critical": 5,
+          "high": 1,
+          "warn": 1
+        },
+        "post_triage_status": "FAILED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 1,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 5
+      }
+    },
+    {
+      "run_id": "sim_20270101_222200",
+      "workspace_name": "aspnetcore-realworld",
+      "started_at": "2027-01-01T16:52:00.673946Z",
+      "target_commit_sha": "94e18d8c8d8f98e989d72307401d3bc0ec8bf3e5",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 10,
+        "rps_limit": 20,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 20,
+      "total_requests": 160,
+      "achieved_rps": 8.82,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 59.81,
+        "p95": 3902.46,
+        "p99": 5950.67
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 20,
+        "completed": 20,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "FAILED",
+        "raw_counts": {
+          "critical": 4,
+          "high": 0,
+          "warn": 1
+        },
+        "post_triage_status": "PASSED_POST_TRIAGE",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 4
+      }
+    },
+    {
+      "run_id": "sim_20270101_160804",
+      "workspace_name": "aspnetcore-realworld",
+      "started_at": "2027-01-01T16:08:04.008967Z",
+      "target_commit_sha": "94e18d8c8d8f98e989d72307401d3bc0ec8bf3e5",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 5,
+        "rps_limit": 50,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 10,
+      "total_requests": 90,
+      "achieved_rps": 12.36,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 58.65,
+        "p95": 837.21,
+        "p99": 2546.58
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 10,
+        "completed": 10,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "FAILED",
+        "raw_counts": {
+          "critical": 4,
+          "high": 0,
+          "warn": 1
+        },
+        "post_triage_status": "PASSED_POST_TRIAGE",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 4
+      }
+    },
+    {
+      "run_id": "sim_20270101_193708",
+      "workspace_name": "jhipster-sample-app",
+      "started_at": "2027-01-01T14:21:57.001231Z",
+      "target_commit_sha": "cd6f935f6733d51b7051d1f50d418263ebc0dcd2",
+      "execution_status": "ABORTED",
+      "run_class": "aborted_or_degraded",
+      "config": {
+        "rounds": 1,
+        "concurrency": 10,
+        "rps_limit": 20,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 1000,
+      "total_requests": 3570,
+      "achieved_rps": null,
+      "achieved_rps_status": "measurement_unavailable",
+      "latency_ms": {
+        "p50": 31.4,
+        "p95": 13104.11,
+        "p99": 19296.1
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 0,
+        "completed": 0,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "0/0 (drop 0)",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261231_231738",
+      "workspace_name": "jhipster-sample-app",
+      "started_at": "2026-12-31T17:47:39.052913Z",
+      "target_commit_sha": "cd6f935f6733d51b7051d1f50d418263ebc0dcd2",
+      "execution_status": "COMPLETED",
+      "run_class": "scale",
+      "config": {
+        "rounds": 35,
+        "concurrency": 10,
+        "rps_limit": 250,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 1000,
+      "total_requests": 105994,
+      "achieved_rps": 37.98,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 18.8,
+        "p95": 52.79,
+        "p99": 1453.57
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 35000,
+        "completed": 34995,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "52493/52499 (drop 0)",
+        "processed": 52493,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "FAILED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 2,
+          "warn": 1
+        },
+        "post_triage_status": "FAILED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 2,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261231_230728",
+      "workspace_name": "jhipster-sample-app",
+      "started_at": "2026-12-31T17:37:28.237346Z",
+      "target_commit_sha": "cd6f935f6733d51b7051d1f50d418263ebc0dcd2",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 5,
+        "concurrency": 10,
+        "rps_limit": 150,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 200,
+      "total_requests": 3200,
+      "achieved_rps": 12.72,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 21.34,
+        "p95": 1497.17,
+        "p99": 4545.7
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 1000,
+        "completed": 1000,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "1500/1500 (drop 0)",
+        "processed": 1500,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261231_225605",
+      "workspace_name": "jhipster-sample-app",
+      "started_at": "2026-12-31T17:26:05.975966Z",
+      "target_commit_sha": "cd6f935f6733d51b7051d1f50d418263ebc0dcd2",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 20,
+        "rps_limit": 40,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 200,
+      "total_requests": 792,
+      "achieved_rps": 4.16,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 171.9,
+        "p95": 5982.1,
+        "p99": 8819.9
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 200,
+        "completed": 196,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "292/300 (drop 0)",
+        "processed": 292,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 7
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 7
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261231_225358",
+      "workspace_name": "jhipster-sample-app",
+      "started_at": "2026-12-31T17:23:58.462372Z",
+      "target_commit_sha": "cd6f935f6733d51b7051d1f50d418263ebc0dcd2",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 20,
+        "rps_limit": 80,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 101,
+      "total_requests": 107,
+      "achieved_rps": 8.03,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 1291.53,
+        "p95": 1655.21,
+        "p99": 4776.92
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 2,
+        "completed": 2,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "3/3 (drop 0)",
+        "processed": 3,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261231_225328",
+      "workspace_name": "jhipster-sample-app",
+      "started_at": "2026-12-31T17:23:28.577588Z",
+      "target_commit_sha": "cd6f935f6733d51b7051d1f50d418263ebc0dcd2",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 10,
+        "rps_limit": 80,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 31,
+      "total_requests": 37,
+      "achieved_rps": 4.85,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 610.02,
+        "p95": 4088.97,
+        "p99": 4626.47
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 2,
+        "completed": 2,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "3/3 (drop 0)",
+        "processed": 3,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261231_134817",
+      "workspace_name": "aspnetcore-realworld",
+      "started_at": "2026-12-31T08:18:17.347144Z",
+      "target_commit_sha": "94e18d8c8d8f98e989d72307401d3bc0ec8bf3e5",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 20,
+        "rps_limit": 150,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 100,
+      "total_requests": 758,
+      "achieved_rps": 22.53,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 56.12,
+        "p95": 3844.83,
+        "p99": 12217.39
+      },
+      "error_rate_pct": 0.79,
+      "workflows": {
+        "started": 94,
+        "completed": 94,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "FAILED",
+        "raw_counts": {
+          "critical": 4,
+          "high": 1,
+          "warn": 1
+        },
+        "post_triage_status": "FAILED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 1,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 4
+      }
+    },
+    {
+      "run_id": "sim_20261231_131210",
+      "workspace_name": "aspnetcore-realworld",
+      "started_at": "2026-12-31T07:42:10.865333Z",
+      "target_commit_sha": "94e18d8c8d8f98e989d72307401d3bc0ec8bf3e5",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 30,
+        "rps_limit": 80,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 100,
+      "total_requests": 963,
+      "achieved_rps": 18.99,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 79.69,
+        "p95": 8233.13,
+        "p99": 15028.56
+      },
+      "error_rate_pct": 21.6,
+      "workflows": {
+        "started": 100,
+        "completed": 100,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "FAILED",
+        "raw_counts": {
+          "critical": 5,
+          "high": 2,
+          "warn": 2
+        },
+        "post_triage_status": "FAILED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 2,
+          "warn": 2
+        },
+        "adjudicated_false_positives": 5
+      }
+    },
+    {
+      "run_id": "sim_20261231_131129",
+      "workspace_name": "aspnetcore-realworld",
+      "started_at": "2026-12-31T07:41:29.683365Z",
+      "target_commit_sha": "94e18d8c8d8f98e989d72307401d3bc0ec8bf3e5",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 10,
+        "rps_limit": 50,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 30,
+      "total_requests": 270,
+      "achieved_rps": 11.67,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 58.24,
+        "p95": 965.66,
+        "p99": 10987.43
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 30,
+        "completed": 30,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "FAILED",
+        "raw_counts": {
+          "critical": 5,
+          "high": 0,
+          "warn": 1
+        },
+        "post_triage_status": "PASSED_POST_TRIAGE",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 5
+      }
+    },
+    {
+      "run_id": "sim_20261231_115412",
+      "workspace_name": "spring-petclinic-rest",
+      "started_at": "2026-12-31T06:24:12.283083Z",
+      "target_commit_sha": "04e7c08516b6ae357310b8ed541c749563563081",
+      "execution_status": "COMPLETED",
+      "run_class": "scale",
+      "config": {
+        "rounds": 3,
+        "concurrency": 40,
+        "rps_limit": 180,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 8000,
+      "total_requests": 134196,
+      "achieved_rps": 100.11,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 14.17,
+        "p95": 69.34,
+        "p99": 89.37
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 22672,
+        "completed": 21344,
+        "abandoned": 1328
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261231_112115",
+      "workspace_name": "spring-petclinic-rest",
+      "started_at": "2026-12-31T05:51:15.218774Z",
+      "target_commit_sha": "04e7c08516b6ae357310b8ed541c749563563081",
+      "execution_status": "COMPLETED",
+      "run_class": "scale",
+      "config": {
+        "rounds": 3,
+        "concurrency": 40,
+        "rps_limit": 150,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 2000,
+      "total_requests": 33474,
+      "achieved_rps": 97.79,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 17.63,
+        "p95": 76.17,
+        "p99": 112.14
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 5659,
+        "completed": 5318,
+        "abandoned": 341
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261230_225935",
+      "workspace_name": "spring-petclinic-rest",
+      "started_at": "2026-12-30T17:29:35.956844Z",
+      "target_commit_sha": "04e7c08516b6ae357310b8ed541c749563563081",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 20,
+        "rps_limit": 80,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 100,
+      "total_requests": 600,
+      "achieved_rps": 5.15,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 2170.9,
+        "p95": 11985.23,
+        "p99": 17444.98
+      },
+      "error_rate_pct": 0.17,
+      "workflows": {
+        "started": 100,
+        "completed": 100,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "FAILED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 1,
+          "warn": 6
+        },
+        "post_triage_status": "FAILED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 1,
+          "warn": 6
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261230_221042",
+      "workspace_name": "spring-petclinic-rest",
+      "started_at": "2026-12-30T16:40:43.621540Z",
+      "target_commit_sha": "04e7c08516b6ae357310b8ed541c749563563081",
+      "execution_status": "ABORTED",
+      "run_class": "aborted_or_degraded",
+      "config": {
+        "rounds": 1,
+        "concurrency": 40,
+        "rps_limit": 20,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 5000,
+      "total_requests": 16201,
+      "achieved_rps": null,
+      "achieved_rps_status": "measurement_unavailable",
+      "latency_ms": {
+        "p50": 3343.96,
+        "p95": 19064.03,
+        "p99": 46046.52
+      },
+      "error_rate_pct": 1.14,
+      "workflows": {
+        "started": 0,
+        "completed": 0,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261230_220937",
+      "workspace_name": "spring-petclinic-rest",
+      "started_at": "2026-12-30T16:39:37.739185Z",
+      "target_commit_sha": "04e7c08516b6ae357310b8ed541c749563563081",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 20,
+        "rps_limit": 80,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 100,
+      "total_requests": 600,
+      "achieved_rps": 46.26,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 173.47,
+        "p95": 760.0,
+        "p99": 1385.59
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 100,
+        "completed": 100,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261230_214030",
+      "workspace_name": "spring-petclinic-rest",
+      "started_at": "2026-12-30T16:10:30.570275Z",
+      "target_commit_sha": "04e7c08516b6ae357310b8ed541c749563563081",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 20,
+        "rps_limit": 100,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 500,
+      "total_requests": 3000,
+      "achieved_rps": 24.6,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 593.26,
+        "p95": 1964.94,
+        "p99": 2866.33
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 500,
+        "completed": 500,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 4
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 4
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261230_213909",
+      "workspace_name": "spring-petclinic-rest",
+      "started_at": "2026-12-30T16:09:09.241645Z",
+      "target_commit_sha": "04e7c08516b6ae357310b8ed541c749563563081",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 20,
+        "rps_limit": 80,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 30,
+      "total_requests": 180,
+      "achieved_rps": 16.87,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 494.66,
+        "p95": 2076.4,
+        "p99": 3519.16
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 30,
+        "completed": 30,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 4
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 4
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261230_184402",
+      "workspace_name": "go-gin-realworld",
+      "started_at": "2026-12-30T13:14:02.550021Z",
+      "target_commit_sha": "de2be2ab883217c609a22b3872f200d9fad9cfb9",
+      "execution_status": "COMPLETED",
+      "run_class": "scale",
+      "config": {
+        "rounds": 2,
+        "concurrency": 25,
+        "rps_limit": 150,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 9000,
+      "total_requests": 138627,
+      "achieved_rps": 47.21,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 157.92,
+        "p95": 2905.04,
+        "p99": 3920.52
+      },
+      "error_rate_pct": 0.01,
+      "workflows": {
+        "started": 20907,
+        "completed": 13955,
+        "abandoned": 6952
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261230_184134",
+      "workspace_name": "go-gin-realworld",
+      "started_at": "2026-12-30T13:11:34.240732Z",
+      "target_commit_sha": "de2be2ab883217c609a22b3872f200d9fad9cfb9",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 20,
+        "rps_limit": 80,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 50,
+      "total_requests": 450,
+      "achieved_rps": 43.24,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 112.48,
+        "p95": 900.93,
+        "p99": 1649.6
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 50,
+        "completed": 50,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 2
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 2
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261230_174133",
+      "workspace_name": "go-gin-realworld",
+      "started_at": "2026-12-30T12:15:01.099433Z",
+      "target_commit_sha": "de2be2ab883217c609a22b3872f200d9fad9cfb9",
+      "execution_status": "ABORTED",
+      "run_class": "aborted_or_degraded",
+      "config": {
+        "rounds": 1,
+        "concurrency": 40,
+        "rps_limit": 20,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 9000,
+      "total_requests": 71122,
+      "achieved_rps": null,
+      "achieved_rps_status": "measurement_unavailable",
+      "latency_ms": {
+        "p50": 503.68,
+        "p95": 1093.44,
+        "p99": 1680.08
+      },
+      "error_rate_pct": 43.59,
+      "workflows": {
+        "started": 0,
+        "completed": 0,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261230_173648",
+      "workspace_name": "go-gin-realworld",
+      "started_at": "2026-12-30T12:06:48.597594Z",
+      "target_commit_sha": "de2be2ab883217c609a22b3872f200d9fad9cfb9",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 30,
+        "rps_limit": 100,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 500,
+      "total_requests": 4500,
+      "achieved_rps": 68.98,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 206.44,
+        "p95": 1123.49,
+        "p99": 2002.11
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 500,
+        "completed": 500,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261230_173537",
+      "workspace_name": "go-gin-realworld",
+      "started_at": "2026-12-30T12:05:37.558473Z",
+      "target_commit_sha": "de2be2ab883217c609a22b3872f200d9fad9cfb9",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 20,
+        "rps_limit": 40,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 30,
+      "total_requests": 270,
+      "achieved_rps": 28.95,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 58.33,
+        "p95": 539.54,
+        "p99": 924.38
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 30,
+        "completed": 30,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261230_131242",
+      "workspace_name": "node-express-realworld",
+      "started_at": "2026-12-30T07:42:42.793392Z",
+      "target_commit_sha": "30b68e1e881462b2f4164ea09ab4c4f5699c7b0b",
+      "execution_status": "COMPLETED",
+      "run_class": "scale",
+      "config": {
+        "rounds": 2,
+        "concurrency": 40,
+        "rps_limit": 150,
+        "llm_ratio": 0.05,
+        "hot_pool_k": 0
+      },
+      "actors": 9000,
+      "total_requests": 165209,
+      "achieved_rps": 42.14,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 456.22,
+        "p95": 4324.78,
+        "p99": 4718.61
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 22968,
+        "completed": 18519,
+        "abandoned": 4449
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "FAILED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 1,
+          "warn": 2
+        },
+        "post_triage_status": "FAILED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 1,
+          "warn": 2
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261230_130529",
+      "workspace_name": "node-express-realworld",
+      "started_at": "2026-12-30T07:35:29.987455Z",
+      "target_commit_sha": "30b68e1e881462b2f4164ea09ab4c4f5699c7b0b",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 30,
+        "rps_limit": 80,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 500,
+      "total_requests": 4500,
+      "achieved_rps": 29.51,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 145.12,
+        "p95": 3350.73,
+        "p99": 3711.48
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 500,
+        "completed": 500,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 2
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 2
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261230_130045",
+      "workspace_name": "node-express-realworld",
+      "started_at": "2026-12-30T07:30:45.878937Z",
+      "target_commit_sha": "30b68e1e881462b2f4164ea09ab4c4f5699c7b0b",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 20,
+        "rps_limit": 30,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 20,
+      "total_requests": 180,
+      "achieved_rps": 14.71,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 61.27,
+        "p95": 2140.48,
+        "p99": 4099.69
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 20,
+        "completed": 20,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 2
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 2
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261229_132657",
+      "workspace_name": "sieve",
+      "started_at": "2026-12-29T07:56:57.822266Z",
+      "target_commit_sha": "92a61740fd1f45b918f0d510f70a62a8030c641c",
+      "execution_status": "COMPLETED",
+      "run_class": "scale",
+      "config": {
+        "rounds": 1,
+        "concurrency": 40,
+        "rps_limit": 120,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 9000,
+      "total_requests": 87540,
+      "achieved_rps": 10.84,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 2993.18,
+        "p95": 10001.67,
+        "p99": 15018.24
+      },
+      "error_rate_pct": 6.18,
+      "workflows": {
+        "started": 18356,
+        "completed": 9477,
+        "abandoned": 8879
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "FAILED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 18,
+          "warn": 21
+        },
+        "post_triage_status": "FAILED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 18,
+          "warn": 21
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261229_113532",
+      "workspace_name": "fastapi-template",
+      "started_at": "2026-12-29T06:05:32.762917Z",
+      "target_commit_sha": "7578e890e346fad139e34ce8900fd6b72ef7ccb1",
+      "execution_status": "COMPLETED",
+      "run_class": "scale",
+      "config": {
+        "rounds": 3,
+        "concurrency": 40,
+        "rps_limit": 120,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 7000,
+      "total_requests": 91523,
+      "achieved_rps": 45.71,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 565.78,
+        "p95": 2808.45,
+        "p99": 4165.03
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 20026,
+        "completed": 18861,
+        "abandoned": 1165
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "FAILED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 2,
+          "warn": 2
+        },
+        "post_triage_status": "FAILED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 2,
+          "warn": 2
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261229_112352",
+      "workspace_name": "fastapi-template",
+      "started_at": "2026-12-29T05:53:52.305475Z",
+      "target_commit_sha": "7578e890e346fad139e34ce8900fd6b72ef7ccb1",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 2,
+        "concurrency": 25,
+        "rps_limit": 80,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 500,
+      "total_requests": 4915,
+      "achieved_rps": 37.36,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 337.43,
+        "p95": 1922.0,
+        "p99": 2529.31
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 1000,
+        "completed": 951,
+        "abandoned": 49
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 2
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 2
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261228_224012",
+      "workspace_name": "dromikos",
+      "started_at": "2026-12-28T17:10:12.192603Z",
+      "target_commit_sha": "472116406313c19641d286874ad7ccbe38aff8fe",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 15,
+        "rps_limit": 40,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 99,
+      "total_requests": 495,
+      "achieved_rps": 19.57,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 131.61,
+        "p95": 1711.76,
+        "p99": 2024.11
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 84,
+        "completed": 84,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "54/54 (drop 0)",
+        "processed": 54,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 2
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 2
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261228_094336",
+      "workspace_name": "dromikos",
+      "started_at": "2026-12-28T09:43:36.352499Z",
+      "target_commit_sha": "472116406313c19641d286874ad7ccbe38aff8fe",
+      "execution_status": "COMPLETED",
+      "run_class": "scale",
+      "config": {
+        "rounds": 1,
+        "concurrency": 30,
+        "rps_limit": 80,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 1069,
+      "total_requests": 14269,
+      "achieved_rps": 30.25,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 674.91,
+        "p95": 3273.92,
+        "p99": 3676.48
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 2800,
+        "completed": 2800,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "1800/1800 (drop 0)",
+        "processed": 1800,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 3
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 3
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261228_092306",
+      "workspace_name": "dromikos",
+      "started_at": "2026-12-28T09:23:06.346640Z",
+      "target_commit_sha": "472116406313c19641d286874ad7ccbe38aff8fe",
+      "execution_status": "COMPLETED",
+      "run_class": "scale",
+      "config": {
+        "rounds": 1,
+        "concurrency": 30,
+        "rps_limit": 80,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 1069,
+      "total_requests": 14269,
+      "achieved_rps": 30.46,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 657.12,
+        "p95": 3191.82,
+        "p99": 3557.46
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 2800,
+        "completed": 2800,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "1800/1800 (drop 0)",
+        "processed": 1800,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 2
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 2
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261228_091809",
+      "workspace_name": "dromikos",
+      "started_at": "2026-12-28T09:18:09.492847Z",
+      "target_commit_sha": "472116406313c19641d286874ad7ccbe38aff8fe",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 24,
+        "rps_limit": 60,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 54,
+      "total_requests": 450,
+      "achieved_rps": 24.76,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 297.25,
+        "p95": 2669.03,
+        "p99": 3181.05
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 84,
+        "completed": 84,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "54/54 (drop 0)",
+        "processed": 54,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 2
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 2
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261228_085539",
+      "workspace_name": "dromikos",
+      "started_at": "2026-12-28T08:55:39.358773Z",
+      "target_commit_sha": "472116406313c19641d286874ad7ccbe38aff8fe",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 8,
+        "rps_limit": 25,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 19,
+      "total_requests": 229,
+      "achieved_rps": 20.88,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 71.31,
+        "p95": 548.01,
+        "p99": 686.1
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 45,
+        "completed": 45,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "30/30 (drop 0)",
+        "processed": 30,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261228_085443",
+      "workspace_name": "dromikos",
+      "started_at": "2026-12-28T08:54:47.179089Z",
+      "target_commit_sha": "472116406313c19641d286874ad7ccbe38aff8fe",
+      "execution_status": "ABORTED",
+      "run_class": "aborted_or_degraded",
+      "config": {
+        "rounds": 1,
+        "concurrency": 8,
+        "rps_limit": 20,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 19,
+      "total_requests": 143,
+      "achieved_rps": null,
+      "achieved_rps_status": "measurement_unavailable",
+      "latency_ms": {
+        "p50": 66.03,
+        "p95": 774.08,
+        "p99": 1200.11
+      },
+      "error_rate_pct": 0.7,
+      "workflows": {
+        "started": 0,
+        "completed": 0,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "0/0 (drop 0)",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 0
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261227_121606",
+      "workspace_name": "logeon",
+      "started_at": "2026-12-27T12:16:06.171402Z",
+      "target_commit_sha": "b554ffbe0219c70974b323947631bdfbfe1d7963",
+      "execution_status": "COMPLETED",
+      "run_class": "scale",
+      "config": {
+        "rounds": 1,
+        "concurrency": 8,
+        "rps_limit": 25,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 1000,
+      "total_requests": 8391,
+      "achieved_rps": 4.73,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 754.81,
+        "p95": 2845.53,
+        "p99": 4322.46
+      },
+      "error_rate_pct": 0.04,
+      "workflows": {
+        "started": 1000,
+        "completed": 997,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "FAILED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 3,
+          "warn": 15
+        },
+        "post_triage_status": "FAILED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 3,
+          "warn": 15
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261227_120245",
+      "workspace_name": "logeon",
+      "started_at": "2026-12-27T12:02:45.694424Z",
+      "target_commit_sha": "b554ffbe0219c70974b323947631bdfbfe1d7963",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 6,
+        "rps_limit": 20,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 30,
+      "total_requests": 252,
+      "achieved_rps": 3.32,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 382.4,
+        "p95": 3568.54,
+        "p99": 3978.35
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 30,
+        "completed": 30,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 14
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 14
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261226_121142",
+      "workspace_name": "sieve",
+      "started_at": "2026-12-26T12:11:42.064314Z",
+      "target_commit_sha": "92a61740fd1f45b918f0d510f70a62a8030c641c",
+      "execution_status": "COMPLETED",
+      "run_class": "scale",
+      "config": {
+        "rounds": 1,
+        "concurrency": 8,
+        "rps_limit": 25,
+        "llm_ratio": 1.0,
+        "hot_pool_k": 0
+      },
+      "actors": 1000,
+      "total_requests": 8000,
+      "achieved_rps": 5.84,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 39.23,
+        "p95": 2089.96,
+        "p99": 2656.28
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 1000,
+        "completed": 1000,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 7
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 7
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261226_120628",
+      "workspace_name": "sieve",
+      "started_at": "2026-12-26T12:06:28.252256Z",
+      "target_commit_sha": "92a61740fd1f45b918f0d510f70a62a8030c641c",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 6,
+        "rps_limit": 20,
+        "llm_ratio": 1.0,
+        "hot_pool_k": 0
+      },
+      "actors": 30,
+      "total_requests": 240,
+      "achieved_rps": 4.71,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 37.53,
+        "p95": 2089.97,
+        "p99": 2719.69
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 30,
+        "completed": 30,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 8
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 8
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261226_102814",
+      "workspace_name": "sieve",
+      "started_at": "2026-12-26T10:28:14.042642Z",
+      "target_commit_sha": "92a61740fd1f45b918f0d510f70a62a8030c641c",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 6,
+        "rps_limit": 20,
+        "llm_ratio": 1.0,
+        "hot_pool_k": 0
+      },
+      "actors": 30,
+      "total_requests": 240,
+      "achieved_rps": 1.88,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 653.84,
+        "p95": 2498.76,
+        "p99": 4301.87
+      },
+      "error_rate_pct": 6.67,
+      "workflows": {
+        "started": 30,
+        "completed": 30,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 4
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 4
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261226_101907",
+      "workspace_name": "sieve",
+      "started_at": "2026-12-26T10:19:07.764789Z",
+      "target_commit_sha": "92a61740fd1f45b918f0d510f70a62a8030c641c",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 2,
+        "concurrency": 2,
+        "rps_limit": 10,
+        "llm_ratio": 1.0,
+        "hot_pool_k": 0
+      },
+      "actors": 10,
+      "total_requests": 151,
+      "achieved_rps": 2.11,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 27.11,
+        "p95": 2071.57,
+        "p99": 2084.24
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 20,
+        "completed": 20,
+        "abandoned": 4
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261226_100617",
+      "workspace_name": "sieve",
+      "started_at": "2026-12-26T10:06:17.398026Z",
+      "target_commit_sha": "92a61740fd1f45b918f0d510f70a62a8030c641c",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 2,
+        "concurrency": 2,
+        "rps_limit": 10,
+        "llm_ratio": 1.0,
+        "hot_pool_k": 0
+      },
+      "actors": 10,
+      "total_requests": 136,
+      "achieved_rps": 3.18,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 29.07,
+        "p95": 2066.14,
+        "p99": 2073.78
+      },
+      "error_rate_pct": 13.24,
+      "workflows": {
+        "started": 20,
+        "completed": 20,
+        "abandoned": 6
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261226_100221",
+      "workspace_name": "sieve",
+      "started_at": "2026-12-26T10:02:21.160754Z",
+      "target_commit_sha": "92a61740fd1f45b918f0d510f70a62a8030c641c",
+      "execution_status": "DEGRADED",
+      "run_class": "aborted_or_degraded",
+      "config": {
+        "rounds": 1,
+        "concurrency": 2,
+        "rps_limit": 10,
+        "llm_ratio": 1.0,
+        "hot_pool_k": 0
+      },
+      "actors": 10,
+      "total_requests": 10,
+      "achieved_rps": 0.92,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 2039.54,
+        "p95": 2072.5,
+        "p99": 2084.83
+      },
+      "error_rate_pct": 100.0,
+      "workflows": {
+        "started": 0,
+        "completed": 0,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "FAILED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 1,
+          "warn": 1
+        },
+        "post_triage_status": "FAILED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 1,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261226_095113",
+      "workspace_name": "sieve",
+      "started_at": "2026-12-26T09:51:13.767266Z",
+      "target_commit_sha": "92a61740fd1f45b918f0d510f70a62a8030c641c",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 2,
+        "concurrency": 2,
+        "rps_limit": 10,
+        "llm_ratio": 1.0,
+        "hot_pool_k": 0
+      },
+      "actors": 10,
+      "total_requests": 148,
+      "achieved_rps": 3.91,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 23.08,
+        "p95": 2061.47,
+        "p99": 2079.01
+      },
+      "error_rate_pct": 12.84,
+      "workflows": {
+        "started": 20,
+        "completed": 20,
+        "abandoned": 4
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261226_085356",
+      "workspace_name": "sieve",
+      "started_at": "2026-12-26T08:53:56.086786Z",
+      "target_commit_sha": "92a61740fd1f45b918f0d510f70a62a8030c641c",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 2,
+        "concurrency": 8,
+        "rps_limit": 25,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 20,
+      "total_requests": 278,
+      "achieved_rps": 9.66,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 27.82,
+        "p95": 2422.39,
+        "p99": 3586.91
+      },
+      "error_rate_pct": 12.23,
+      "workflows": {
+        "started": 40,
+        "completed": 40,
+        "abandoned": 10
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 4
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 4
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261226_083859",
+      "workspace_name": "sieve",
+      "started_at": "2026-12-26T08:38:59.338675Z",
+      "target_commit_sha": "92a61740fd1f45b918f0d510f70a62a8030c641c",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 2,
+        "concurrency": 8,
+        "rps_limit": 25,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 50,
+      "total_requests": 698,
+      "achieved_rps": 10.39,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 41.83,
+        "p95": 2531.59,
+        "p99": 3843.4
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 100,
+        "completed": 100,
+        "abandoned": 23
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 4
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 4
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261226_081540",
+      "workspace_name": "sieve",
+      "started_at": "2026-12-26T08:15:40.322554Z",
+      "target_commit_sha": "92a61740fd1f45b918f0d510f70a62a8030c641c",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 8,
+        "rps_limit": 25,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 100,
+      "total_requests": 800,
+      "achieved_rps": 9.45,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 30.41,
+        "p95": 2624.45,
+        "p99": 3204.0
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 100,
+        "completed": 100,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 3
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 3
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261226_071200",
+      "workspace_name": "sieve",
+      "started_at": "2026-12-26T07:12:00.351457Z",
+      "target_commit_sha": "92a61740fd1f45b918f0d510f70a62a8030c641c",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 8,
+        "rps_limit": 25,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 100,
+      "total_requests": 800,
+      "achieved_rps": 2.86,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 1133.72,
+        "p95": 12867.9,
+        "p99": 15013.16
+      },
+      "error_rate_pct": 5.88,
+      "workflows": {
+        "started": 100,
+        "completed": 100,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "FAILED",
+        "raw_counts": {
+          "critical": 3,
+          "high": 3,
+          "warn": 6
+        },
+        "post_triage_status": "FAILED",
+        "post_triage_counts": {
+          "critical": 3,
+          "high": 3,
+          "warn": 6
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261226_065242",
+      "workspace_name": "sieve",
+      "started_at": "2026-12-26T06:52:42.591399Z",
+      "target_commit_sha": "92a61740fd1f45b918f0d510f70a62a8030c641c",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 3,
+        "rps_limit": 8,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 15,
+      "total_requests": 135,
+      "achieved_rps": 2.83,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 145.76,
+        "p95": 3218.16,
+        "p99": 4361.31
+      },
+      "error_rate_pct": 0.0,
+      "workflows": {
+        "started": 15,
+        "completed": 15,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 4
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 4
+        },
+        "adjudicated_false_positives": 0
+      }
+    },
+    {
+      "run_id": "sim_20261226_060743",
+      "workspace_name": "sieve",
+      "started_at": "2026-12-26T06:07:43.322768Z",
+      "target_commit_sha": "92a61740fd1f45b918f0d510f70a62a8030c641c",
+      "execution_status": "COMPLETED",
+      "run_class": "validation",
+      "config": {
+        "rounds": 1,
+        "concurrency": 3,
+        "rps_limit": 8,
+        "llm_ratio": 0.0,
+        "hot_pool_k": 0
+      },
+      "actors": 15,
+      "total_requests": 135,
+      "achieved_rps": 5.13,
+      "achieved_rps_status": "measured",
+      "latency_ms": {
+        "p50": 49.19,
+        "p95": 2069.0,
+        "p99": 2868.64
+      },
+      "error_rate_pct": 11.11,
+      "workflows": {
+        "started": 15,
+        "completed": 15,
+        "abandoned": 0
+      },
+      "world_bus": {
+        "summary": "N/A",
+        "processed": 0,
+        "dropped": 0
+      },
+      "verification": {
+        "raw_status": "PASSED",
+        "raw_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "post_triage_status": "PASSED",
+        "post_triage_counts": {
+          "critical": 0,
+          "high": 0,
+          "warn": 1
+        },
+        "adjudicated_false_positives": 0
+      }
+    }
+  ],
+  "finding_register": [
+    {
+      "finding_id": "FINDING-001",
+      "fingerprint": "aspnetcore-realworld::critical::auth_bypass_leak::GET:/api/articles",
+      "workspace_name": "aspnetcore-realworld",
+      "severity": "CRITICAL",
+      "category": "auth_bypass_leak",
+      "endpoint": "GET:/api/articles",
+      "occurrences": 7,
+      "unique_runs": 7,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "false_positive",
+      "validation_evidence": null,
+      "triage_note": "Public RealWorld endpoint; OpenAPI schema marks optional global Authorization header."
+    },
+    {
+      "finding_id": "FINDING-002",
+      "fingerprint": "aspnetcore-realworld::critical::auth_bypass_leak::GET:/api/articles/{slug}",
+      "workspace_name": "aspnetcore-realworld",
+      "severity": "CRITICAL",
+      "category": "auth_bypass_leak",
+      "endpoint": "GET:/api/articles/{slug}",
+      "occurrences": 7,
+      "unique_runs": 7,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "false_positive",
+      "validation_evidence": null,
+      "triage_note": "Public RealWorld endpoint; OpenAPI schema marks optional global Authorization header."
+    },
+    {
+      "finding_id": "FINDING-003",
+      "fingerprint": "aspnetcore-realworld::critical::auth_bypass_leak::GET:/api/tags",
+      "workspace_name": "aspnetcore-realworld",
+      "severity": "CRITICAL",
+      "category": "auth_bypass_leak",
+      "endpoint": "GET:/api/tags",
+      "occurrences": 7,
+      "unique_runs": 7,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "false_positive",
+      "validation_evidence": null,
+      "triage_note": "Public RealWorld endpoint; OpenAPI schema marks optional global Authorization header."
+    },
+    {
+      "finding_id": "FINDING-004",
+      "fingerprint": "aspnetcore-realworld::critical::auth_bypass_leak::POST:/api/users",
+      "workspace_name": "aspnetcore-realworld",
+      "severity": "CRITICAL",
+      "category": "auth_bypass_leak",
+      "endpoint": "POST:/api/users",
+      "occurrences": 7,
+      "unique_runs": 7,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "false_positive",
+      "validation_evidence": null,
+      "triage_note": "Public RealWorld endpoint; OpenAPI schema marks optional global Authorization header."
+    },
+    {
+      "finding_id": "FINDING-005",
+      "fingerprint": "aspnetcore-realworld::critical::auth_bypass_leak::POST:/api/users/login",
+      "workspace_name": "aspnetcore-realworld",
+      "severity": "CRITICAL",
+      "category": "auth_bypass_leak",
+      "endpoint": "POST:/api/users/login",
+      "occurrences": 3,
+      "unique_runs": 3,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "false_positive",
+      "validation_evidence": null,
+      "triage_note": "Public RealWorld endpoint; OpenAPI schema marks optional global Authorization header."
+    },
+    {
+      "finding_id": "FINDING-006",
+      "fingerprint": "sieve::critical::unhandled_5xx::GET:/api/v1/movies/{movie_id}",
+      "workspace_name": "sieve",
+      "severity": "CRITICAL",
+      "category": "unhandled_5xx",
+      "endpoint": "GET:/api/v1/movies/{movie_id}",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-007",
+      "fingerprint": "sieve::critical::unhandled_5xx::POST:/api/v1/ratings/onboarding",
+      "workspace_name": "sieve",
+      "severity": "CRITICAL",
+      "category": "unhandled_5xx",
+      "endpoint": "POST:/api/v1/ratings/onboarding",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-008",
+      "fingerprint": "sieve::critical::unhandled_5xx::PUT:/api/v1/ratings",
+      "workspace_name": "sieve",
+      "severity": "CRITICAL",
+      "category": "unhandled_5xx",
+      "endpoint": "PUT:/api/v1/ratings",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-009",
+      "fingerprint": "aspnetcore-realworld::high::network_error::POST:/api/users",
+      "workspace_name": "aspnetcore-realworld",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "POST:/api/users",
+      "occurrences": 3,
+      "unique_runs": 3,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-010",
+      "fingerprint": "sieve::high::network_error::POST:/api/v1/auth/register",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "POST:/api/v1/auth/register",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-011",
+      "fingerprint": "sieve::high::network_error::POST:/api/v1/ratings/onboarding",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "POST:/api/v1/ratings/onboarding",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-012",
+      "fingerprint": "sieve::high::network_error::PUT:/api/v1/ratings",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "PUT:/api/v1/ratings",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-013",
+      "fingerprint": "aspnetcore-realworld::high::network_error::POST:/api/users/login",
+      "workspace_name": "aspnetcore-realworld",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "POST:/api/users/login",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-014",
+      "fingerprint": "fastapi-template::high::network_error::GET:/api/v1/items",
+      "workspace_name": "fastapi-template",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/v1/items",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-015",
+      "fingerprint": "fastapi-template::high::network_error::POST:/api/v1/items",
+      "workspace_name": "fastapi-template",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "POST:/api/v1/items",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-016",
+      "fingerprint": "jhipster-sample-app::high::network_error::GET:/api/operations/{id}",
+      "workspace_name": "jhipster-sample-app",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/operations/{id}",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-017",
+      "fingerprint": "jhipster-sample-app::high::network_error::POST:/api/operations",
+      "workspace_name": "jhipster-sample-app",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "POST:/api/operations",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-018",
+      "fingerprint": "logeon::high::network_error::GET:/api/v1/events/{event_id}",
+      "workspace_name": "logeon",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/v1/events/{event_id}",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-019",
+      "fingerprint": "logeon::high::network_error::POST:/api/v1/bookings/{booking_id}/checkout",
+      "workspace_name": "logeon",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "POST:/api/v1/bookings/{booking_id}/checkout",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-020",
+      "fingerprint": "logeon::high::network_error::POST:/api/v1/webhooks/payments",
+      "workspace_name": "logeon",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "POST:/api/v1/webhooks/payments",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-021",
+      "fingerprint": "node-express-realworld::high::network_error::GET:/",
+      "workspace_name": "node-express-realworld",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-022",
+      "fingerprint": "sieve::high::network_error::GET:/api/v1/auth/me",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/v1/auth/me",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-023",
+      "fingerprint": "sieve::high::network_error::GET:/api/v1/movies",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/v1/movies",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-024",
+      "fingerprint": "sieve::high::network_error::GET:/api/v1/movies/genres",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/v1/movies/genres",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-025",
+      "fingerprint": "sieve::high::network_error::GET:/api/v1/movies/onboarding-seeds",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/v1/movies/onboarding-seeds",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-026",
+      "fingerprint": "sieve::high::network_error::GET:/api/v1/movies/{movie_id}",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/v1/movies/{movie_id}",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-027",
+      "fingerprint": "sieve::high::network_error::GET:/api/v1/movies/{movie_id}/reviews",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/v1/movies/{movie_id}/reviews",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-028",
+      "fingerprint": "sieve::high::network_error::GET:/api/v1/movies/{movie_id}/similar",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/v1/movies/{movie_id}/similar",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-029",
+      "fingerprint": "sieve::high::network_error::GET:/api/v1/movies/{movie_id}/videos",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/v1/movies/{movie_id}/videos",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-030",
+      "fingerprint": "sieve::high::network_error::GET:/api/v1/movies/{movie_id}/watch-providers",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/v1/movies/{movie_id}/watch-providers",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-031",
+      "fingerprint": "sieve::high::network_error::GET:/api/v1/profile/taste",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/v1/profile/taste",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-032",
+      "fingerprint": "sieve::high::network_error::GET:/api/v1/ratings",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/v1/ratings",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-033",
+      "fingerprint": "sieve::high::network_error::GET:/api/v1/recommendations",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/v1/recommendations",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-034",
+      "fingerprint": "sieve::high::network_error::GET:/api/v1/watchlist",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/v1/watchlist",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-035",
+      "fingerprint": "sieve::high::network_error::POST:/api/v1/auth/login",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "POST:/api/v1/auth/login",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-036",
+      "fingerprint": "sieve::high::network_error::POST:/api/v1/events",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "POST:/api/v1/events",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-037",
+      "fingerprint": "sieve::high::network_error::PUT:/api/v1/movies/{movie_id}/reviews",
+      "workspace_name": "sieve",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "PUT:/api/v1/movies/{movie_id}/reviews",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-038",
+      "fingerprint": "spring-petclinic-rest::high::network_error::GET:/api/vets",
+      "workspace_name": "spring-petclinic-rest",
+      "severity": "HIGH",
+      "category": "network_error",
+      "endpoint": "GET:/api/vets",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-039",
+      "fingerprint": "sieve::medium::latency_spike::GET:/api/v1/recommendations",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/recommendations",
+      "occurrences": 13,
+      "unique_runs": 13,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-040",
+      "fingerprint": "sieve::medium::latency_spike::POST:/api/v1/auth/register",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/v1/auth/register",
+      "occurrences": 9,
+      "unique_runs": 9,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-041",
+      "fingerprint": "aspnetcore-realworld::medium::latency_spike::POST:/api/users",
+      "workspace_name": "aspnetcore-realworld",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/users",
+      "occurrences": 7,
+      "unique_runs": 7,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-042",
+      "fingerprint": "sieve::medium::latency_spike::GET:/api/v1/movies/genres",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/movies/genres",
+      "occurrences": 6,
+      "unique_runs": 6,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-043",
+      "fingerprint": "jhipster-sample-app::medium::latency_spike::POST:/api/authenticate",
+      "workspace_name": "jhipster-sample-app",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/authenticate",
+      "occurrences": 5,
+      "unique_runs": 5,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-044",
+      "fingerprint": "sieve::medium::latency_spike::GET:/api/v1/movies",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/movies",
+      "occurrences": 5,
+      "unique_runs": 5,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-045",
+      "fingerprint": "dromikos::medium::latency_spike::POST:/api/v1/auth/login",
+      "workspace_name": "dromikos",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/v1/auth/login",
+      "occurrences": 4,
+      "unique_runs": 4,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-046",
+      "fingerprint": "dromikos::medium::latency_spike::POST:/api/v1/auth/register",
+      "workspace_name": "dromikos",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/v1/auth/register",
+      "occurrences": 4,
+      "unique_runs": 4,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-047",
+      "fingerprint": "sieve::medium::latency_spike::GET:/api/v1/movies/{movie_id}/reviews",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/movies/{movie_id}/reviews",
+      "occurrences": 4,
+      "unique_runs": 4,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-048",
+      "fingerprint": "go-gin-realworld::medium::latency_spike::POST:/api/articles",
+      "workspace_name": "go-gin-realworld",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/articles",
+      "occurrences": 3,
+      "unique_runs": 3,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-049",
+      "fingerprint": "node-express-realworld::medium::latency_spike::POST:/api/users",
+      "workspace_name": "node-express-realworld",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/users",
+      "occurrences": 3,
+      "unique_runs": 3,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-050",
+      "fingerprint": "node-express-realworld::medium::latency_spike::POST:/api/users/login",
+      "workspace_name": "node-express-realworld",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/users/login",
+      "occurrences": 3,
+      "unique_runs": 3,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-051",
+      "fingerprint": "sieve::medium::latency_spike::GET:/api/v1/movies/{movie_id}",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/movies/{movie_id}",
+      "occurrences": 3,
+      "unique_runs": 3,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-052",
+      "fingerprint": "sieve::medium::latency_spike::GET:/api/v1/movies/{movie_id}/similar",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/movies/{movie_id}/similar",
+      "occurrences": 3,
+      "unique_runs": 3,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-053",
+      "fingerprint": "sieve::medium::latency_spike::GET:/api/v1/movies/{movie_id}/videos",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/movies/{movie_id}/videos",
+      "occurrences": 3,
+      "unique_runs": 3,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-054",
+      "fingerprint": "sieve::medium::latency_spike::GET:/api/v1/movies/{movie_id}/watch-providers",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/movies/{movie_id}/watch-providers",
+      "occurrences": 3,
+      "unique_runs": 3,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-055",
+      "fingerprint": "sieve::medium::latency_spike::PUT:/api/v1/ratings",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "PUT:/api/v1/ratings",
+      "occurrences": 3,
+      "unique_runs": 3,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-056",
+      "fingerprint": "fastapi-template::medium::latency_spike::POST:/api/v1/login/access-token",
+      "workspace_name": "fastapi-template",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/v1/login/access-token",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-057",
+      "fingerprint": "fastapi-template::medium::latency_spike::POST:/api/v1/users/signup",
+      "workspace_name": "fastapi-template",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/v1/users/signup",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-058",
+      "fingerprint": "go-gin-realworld::medium::latency_spike::POST:/api/users",
+      "workspace_name": "go-gin-realworld",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/users",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-059",
+      "fingerprint": "logeon::medium::latency_spike::DELETE:/api/v1/holds/{booking_id}",
+      "workspace_name": "logeon",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "DELETE:/api/v1/holds/{booking_id}",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-060",
+      "fingerprint": "logeon::medium::latency_spike::GET:/api/v1/bookings/me",
+      "workspace_name": "logeon",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/bookings/me",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-061",
+      "fingerprint": "logeon::medium::latency_spike::GET:/api/v1/bookings/{booking_id}",
+      "workspace_name": "logeon",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/bookings/{booking_id}",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-062",
+      "fingerprint": "logeon::medium::latency_spike::GET:/api/v1/bookings/{booking_id}/tickets",
+      "workspace_name": "logeon",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/bookings/{booking_id}/tickets",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-063",
+      "fingerprint": "logeon::medium::latency_spike::GET:/api/v1/events",
+      "workspace_name": "logeon",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/events",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-064",
+      "fingerprint": "logeon::medium::latency_spike::GET:/api/v1/events/catalog",
+      "workspace_name": "logeon",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/events/catalog",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-065",
+      "fingerprint": "logeon::medium::latency_spike::GET:/api/v1/events/{event_id}",
+      "workspace_name": "logeon",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/events/{event_id}",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-066",
+      "fingerprint": "logeon::medium::latency_spike::GET:/api/v1/events/{event_id}/queue/status",
+      "workspace_name": "logeon",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/events/{event_id}/queue/status",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-067",
+      "fingerprint": "logeon::medium::latency_spike::GET:/api/v1/events/{event_id}/seats",
+      "workspace_name": "logeon",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/events/{event_id}/seats",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-068",
+      "fingerprint": "logeon::medium::latency_spike::GET:/api/v1/titles/{event_id}",
+      "workspace_name": "logeon",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/titles/{event_id}",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-069",
+      "fingerprint": "logeon::medium::latency_spike::POST:/api/v1/bookings/{booking_id}/checkout",
+      "workspace_name": "logeon",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/v1/bookings/{booking_id}/checkout",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-070",
+      "fingerprint": "logeon::medium::latency_spike::POST:/api/v1/events/{event_id}/holds",
+      "workspace_name": "logeon",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/v1/events/{event_id}/holds",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-071",
+      "fingerprint": "logeon::medium::latency_spike::POST:/api/v1/events/{event_id}/queue/join",
+      "workspace_name": "logeon",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/v1/events/{event_id}/queue/join",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-072",
+      "fingerprint": "logeon::medium::latency_spike::POST:/api/v1/webhooks/payments",
+      "workspace_name": "logeon",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/v1/webhooks/payments",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-073",
+      "fingerprint": "sieve::medium::latency_spike::POST:/api/v1/ratings/onboarding",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/v1/ratings/onboarding",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-074",
+      "fingerprint": "sieve::medium::latency_spike::PUT:/api/v1/watchlist",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "PUT:/api/v1/watchlist",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-075",
+      "fingerprint": "spring-petclinic-rest::medium::latency_spike::GET:/",
+      "workspace_name": "spring-petclinic-rest",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-076",
+      "fingerprint": "spring-petclinic-rest::medium::latency_spike::GET:/api/owners",
+      "workspace_name": "spring-petclinic-rest",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/owners",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-077",
+      "fingerprint": "spring-petclinic-rest::medium::latency_spike::PATCH:/",
+      "workspace_name": "spring-petclinic-rest",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "PATCH:/",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-078",
+      "fingerprint": "spring-petclinic-rest::medium::latency_spike::POST:/",
+      "workspace_name": "spring-petclinic-rest",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/",
+      "occurrences": 2,
+      "unique_runs": 2,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-079",
+      "fingerprint": "aspnetcore-realworld::medium::latency_spike::POST:/api/users/login",
+      "workspace_name": "aspnetcore-realworld",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/users/login",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-080",
+      "fingerprint": "dromikos::medium::latency_spike::POST:/api/v1/orders",
+      "workspace_name": "dromikos",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/v1/orders",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-081",
+      "fingerprint": "jhipster-sample-app::medium::latency_spike::GET:/api/bank-accounts/{id}",
+      "workspace_name": "jhipster-sample-app",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/bank-accounts/{id}",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-082",
+      "fingerprint": "jhipster-sample-app::medium::latency_spike::GET:/api/labels/{id}",
+      "workspace_name": "jhipster-sample-app",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/labels/{id}",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-083",
+      "fingerprint": "jhipster-sample-app::medium::latency_spike::GET:/api/operations/{id}",
+      "workspace_name": "jhipster-sample-app",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/operations/{id}",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-084",
+      "fingerprint": "jhipster-sample-app::medium::latency_spike::POST:/api/bank-accounts",
+      "workspace_name": "jhipster-sample-app",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/bank-accounts",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-085",
+      "fingerprint": "jhipster-sample-app::medium::latency_spike::POST:/api/labels",
+      "workspace_name": "jhipster-sample-app",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/labels",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-086",
+      "fingerprint": "jhipster-sample-app::medium::latency_spike::POST:/api/operations",
+      "workspace_name": "jhipster-sample-app",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/operations",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-087",
+      "fingerprint": "logeon::medium::latency_spike::GET:/api/v1/auth/me",
+      "workspace_name": "logeon",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/auth/me",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-088",
+      "fingerprint": "sieve::medium::latency_spike::DELETE:/api/v1/ratings/{movie_id}",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "DELETE:/api/v1/ratings/{movie_id}",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-089",
+      "fingerprint": "sieve::medium::latency_spike::DELETE:/api/v1/watchlist/{movie_id}",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "DELETE:/api/v1/watchlist/{movie_id}",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-090",
+      "fingerprint": "sieve::medium::latency_spike::GET:/api/v1/auth/me",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/auth/me",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-091",
+      "fingerprint": "sieve::medium::latency_spike::GET:/api/v1/movies/onboarding-seeds",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/movies/onboarding-seeds",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-092",
+      "fingerprint": "sieve::medium::latency_spike::GET:/api/v1/profile/taste",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/profile/taste",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-093",
+      "fingerprint": "sieve::medium::latency_spike::GET:/api/v1/ratings",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/ratings",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-094",
+      "fingerprint": "sieve::medium::latency_spike::GET:/api/v1/watchlist",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/v1/watchlist",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-095",
+      "fingerprint": "sieve::medium::latency_spike::POST:/api/v1/auth/login",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/v1/auth/login",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-096",
+      "fingerprint": "sieve::medium::latency_spike::POST:/api/v1/events",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/v1/events",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-097",
+      "fingerprint": "sieve::medium::latency_spike::PUT:/api/v1/movies/{movie_id}/reviews",
+      "workspace_name": "sieve",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "PUT:/api/v1/movies/{movie_id}/reviews",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-098",
+      "fingerprint": "spring-petclinic-rest::medium::latency_spike::DELETE:/api/owners/{ownerId}",
+      "workspace_name": "spring-petclinic-rest",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "DELETE:/api/owners/{ownerId}",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-099",
+      "fingerprint": "spring-petclinic-rest::medium::latency_spike::GET:/api/owners/{ownerId}",
+      "workspace_name": "spring-petclinic-rest",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/owners/{ownerId}",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-100",
+      "fingerprint": "spring-petclinic-rest::medium::latency_spike::GET:/api/vets",
+      "workspace_name": "spring-petclinic-rest",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "GET:/api/vets",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-101",
+      "fingerprint": "spring-petclinic-rest::medium::latency_spike::POST:/api/owners",
+      "workspace_name": "spring-petclinic-rest",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "POST:/api/owners",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-102",
+      "fingerprint": "spring-petclinic-rest::medium::latency_spike::PUT:/",
+      "workspace_name": "spring-petclinic-rest",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "PUT:/",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    },
+    {
+      "finding_id": "FINDING-103",
+      "fingerprint": "spring-petclinic-rest::medium::latency_spike::PUT:/api/owners/{ownerId}",
+      "workspace_name": "spring-petclinic-rest",
+      "severity": "MEDIUM",
+      "category": "latency_spike",
+      "endpoint": "PUT:/api/owners/{ownerId}",
+      "occurrences": 1,
+      "unique_runs": 1,
+      "reproducer_generated": true,
+      "reproducer_executed": false,
+      "reproduced": null,
+      "status": "reproducer_exported",
+      "validation_evidence": null,
+      "triage_note": ""
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+# Known Limitations & Detection Boundaries
+
+Crucible is designed to be transparent about what its current release proves and where its boundaries sit:
+
+1. **Detection vs. Confirmation Gap:** In the current 52-run ledger, Stage 4 surfaced `103` unique anomalies and exported `98` reproducers (`5` adjudicated as false positives), with `0` reproducers yet executed in an automated isolated validation runner. Operational load signals (`network_error`, `latency_spike`) are not functional logic bugs.
+2. **OpenAPI Optional Global Auth Heuristics:** Backends that declare a global OpenAPI `security` scheme while allowing anonymous access on public routes (observed on `aspnetcore-realworld`) triggered 5 historical `auth_bypass_leak` false positives (`FINDING-001`-`FINDING-005`). OpenAPI `{}` optional-auth, explicit optional descriptions, and auth-bootstrap routes are now handled in `openapi_loader.py` and locked by `tests/test_auth_discovery_regressions.py`; backends that omit both operation-level overrides and optional-auth hints still require manual route review.
+3. **Single-Host Execution Ceilings:** All 52 published runs executed on a single Windows host with local Docker containers (`127.0.0.1`). Tail latencies (p95/p99) reflect shared host CPU/RAM and embedded DB locks (e.g., SQLite write contention on `aspnetcore-realworld` and `go-gin-realworld`).
+4. **Baseline Contention Scope (`Hot Pool K = 0`):** The 52 published runs exercise isolated per-actor entities. Deliberate shared-entity race testing requires configuring `Hot Pool K > 0` and validating overlapping state transitions.
+5. **WorldBus Shutdown Drainage:** High-throughput asynchronous multi-role runs (e.g., `jhipster-sample-app`, `52,493 / 52,499` processed, `0` dropped) can leave a small number of in-flight events queued at shutdown; explicit pending/expired/shutdown-drain telemetry is planned for the v2.0 lifecycle upgrade.
+6. **REST-First Discovery:** GraphQL, gRPC, WebSocket protocols, and arbitrary custom middleware chains outside OpenAPI/standard router patterns are not yet supported.

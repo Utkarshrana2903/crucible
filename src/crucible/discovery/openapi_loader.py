@@ -162,14 +162,75 @@ def _extract_security_schemes(spec: dict[str, Any]) -> dict[str, dict[str, Any]]
     return {}
 
 
+_OPTIONAL_AUTH_HINTS = (
+    "authentication optional",
+    "auth optional",
+    "optional auth",
+    "no authentication",
+    "unauthenticated",
+    "anonymous access",
+    "public endpoint",
+)
+
+_AUTH_MINT_SUFFIXES = (
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/authenticate",
+    "/register",
+    "/signup",
+    "/sign-up",
+    "/token",
+    "/oauth/token",
+)
+
+
+def _is_global_auth_exempt_operation(
+    operation: dict[str, Any],
+    spec: dict[str, Any],
+    method: Any = None,
+    path: str | None = None,
+) -> bool:
+    """Detect public/optional or auth-bootstrap operations under global-only OpenAPI security."""
+    text = f"{operation.get('summary') or ''} {operation.get('description') or ''} {operation.get('operationId') or ''}".lower()
+    if any(hint in text for hint in _OPTIONAL_AUTH_HINTS):
+        return True
+
+    norm_method = str(method.value if hasattr(method, "value") else (method or "")).upper()
+    norm_path = (path or "").split("?", 1)[0].rstrip("/").lower()
+    if norm_method == "POST" and norm_path:
+        if any(norm_path.endswith(sfx) for sfx in _AUTH_MINT_SUFFIXES):
+            return True
+        if norm_path.endswith("/users"):
+            paths = spec.get("paths") or {}
+            has_sibling_login = any(
+                str(p).rstrip("/").lower().endswith("/users/login") for p in paths
+            )
+            op_is_register = any(k in text for k in ("register", "signup", "sign up", "create user"))
+            if has_sibling_login or op_is_register:
+                return True
+    return False
+
+
 def _resolve_auth(
     operation: dict[str, Any],
     spec: dict[str, Any],
     security_schemes: dict[str, dict[str, Any]],
+    method: Any = None,
+    path: str | None = None,
 ) -> AuthRequirement:
     # Operation-level `security: []` explicitly disables global auth.
-    sec_list = operation["security"] if "security" in operation else spec.get("security")
+    has_op_security = "security" in operation
+    sec_list = operation["security"] if has_op_security else spec.get("security")
     if not isinstance(sec_list, list) or not sec_list:
+        return AuthRequirement(scheme=AuthSchemeType.NONE)
+
+    # OpenAPI 3.0/3.1: `{}` inside a security requirement array marks auth as optional.
+    if any(isinstance(req, dict) and len(req) == 0 for req in sec_list):
+        return AuthRequirement(scheme=AuthSchemeType.NONE)
+
+    # Inherited global-only security should not force mandatory auth on public/bootstrap routes.
+    if not has_op_security and _is_global_auth_exempt_operation(operation, spec, method=method, path=path):
         return AuthRequirement(scheme=AuthSchemeType.NONE)
 
     for requirement in sec_list:
@@ -222,7 +283,6 @@ def _resolve_auth(
                 )
 
     return AuthRequirement(scheme=AuthSchemeType.NONE)
-
 
 def _extract_parameters(
     path_item: dict[str, Any],
@@ -430,7 +490,7 @@ def parse_openapi_dict(
             params, swagger2_body = _extract_parameters(path_item, operation, spec)
             request_body = _extract_request_body(operation, spec, swagger2_body)
             response_schemas = _extract_responses(operation, spec)
-            auth = _resolve_auth(operation, spec, security_schemes)
+            auth = _resolve_auth(operation, spec, security_schemes, method=method, path=norm_path)
             summary = str(operation.get("summary") or operation.get("description") or "").strip()
             tags = [str(t) for t in (operation.get("tags") or [])]
             chaos = _infer_chaos_metadata(method, norm_path, summary, tags, params)

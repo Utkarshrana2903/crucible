@@ -1,23 +1,61 @@
 # Crucible
 
-**Automated API discovery, stateful multi-role simulation, and verifiable audit reporting for backend systems.**
+**Stateful API chaos testing and behavioral verification.**
 
-![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![uv](https://img.shields.io/badge/uv-managed-5A4FCF) ![Tests](https://img.shields.io/badge/tests-112%20passed-brightgreen) ![Benchmarks](https://img.shields.io/badge/ledger-39%20runs%20%7C%2065,089%20actors%20%7C%20779,940%20reqs-orange)
+Discover your backend. Simulate its real-world actors. Find failures in state transitions, concurrency, ownership, and business invariants. Reproduce and audit the results.
 
-[How It Works](#how-it-works) | [Proven at Scale](#proven-at-scale) | [Web Control Plane](#web-control-plane) | [Quickstart](#quickstart) | [Multi-Role Workflows](#multi-role-workflows) | [Artifacts & Verification](#artifacts--verification)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![uv](https://img.shields.io/badge/uv-managed-emerald) ![Tests](https://img.shields.io/badge/pytest-119%20passing-brightgreen) ![Protocol](https://img.shields.io/badge/benchmark%20protocol-v1.0-informational)
+
+[Why Crucible](#why-crucible) | [60-Second Quickstart](#60-second-quickstart) | [How It Works](#how-it-works) | [Finding & Reproducer](#what-a-finding--reproducer-looks-like) | [Benchmarks](#benchmarks) | [Compatibility](docs/COMPATIBILITY.md) | [Limitations](docs/LIMITATIONS.md) | [Security](SECURITY.md)
 
 ---
 
 ## Why Crucible?
 
-Traditional load testers replay static HTTP scripts against isolated endpoints. Real production bugs hide in **cross-role state transitions**, **ownership boundaries**, **race conditions**, and **broken invariants**.
+Load testers hammer isolated endpoints. Contract tests check single request/response schemas. **Real production failures hide in multi-actor state**: two customers booking the last seat, a user mutating another tenant's resource, a webhook firing twice, or an order stalling between merchant and rider queues.
 
-Point Crucible at any backend repository and live URL to:
+Crucible sits at the intersection of discovery, stateful simulation, invariant verification, and auditable reproduction:
 
-- **Map your API automatically** from OpenAPI specs and Tree-sitter AST analysis across Python, TypeScript/JS, Go, Java, and .NET.
-- **Simulate realistic single- and multi-role worlds** where actors chain created resource IDs and hand off live domain events over a partitioned `WorldBus`.
-- **Support every auth model out of the box** ? Dynamic Registration, Seeded Account Pools, Static Tokens (Bearer JWT, HTTP Basic, API Keys), and No-Auth public APIs.
-- **Catch bugs and prove every number** with minimal `curl`/`pytest` reproducers and SHA-256-verified audit PDFs.
+| Category | What Existing Tools Focus On | What Crucible Adds |
+| :--- | :--- | :--- |
+| **Load Testing** | Throughput & latency under static scripts | Stateful multi-actor journeys with chained resource IDs under load |
+| **API / Contract Testing** | Single-endpoint schema checks | Cross-endpoint workflows & multi-role event handoffs (`WorldBus`) |
+| **Chaos Engineering** | Infrastructure fault injection | Business-invariant checks across concurrent state transitions |
+| **Security Testing** | Static or isolated endpoint probes | Auth & ownership boundary checks embedded inside live workflows |
+
+---
+
+## 60-Second Quickstart
+
+**Prerequisites:** Python 3.11+ and [`uv`](https://docs.astral.sh/uv/).
+
+```bash
+# 1. Clone and install dependencies
+git clone https://github.com/Utkarshrana2903/crucible.git
+cd crucible
+uv sync --extra dev
+
+# 2. Launch the local Web Control Plane (recommended)
+uv run crucible ui
+```
+
+Or run the 4-stage CLI pipeline directly against any local target:
+
+```bash
+# Stage 1: Discover endpoints & auth from OpenAPI + Tree-sitter AST
+uv run crucible discover --repo ./path/to/backend --target http://127.0.0.1:8000
+
+# Stage 2 & 3: Simulate stateful actors and run Stage 4 invariant verification
+uv run crucible simulate \
+  --repo ./path/to/backend \
+  --target http://127.0.0.1:8000 \
+  --roles "user=100" \
+  --rounds 2 \
+  --concurrency 10 \
+  --rps 50 \
+  --seed 42 \
+  --verify
+```
 
 ---
 
@@ -25,103 +63,110 @@ Point Crucible at any backend repository and live URL to:
 
 ```mermaid
 flowchart LR
-    A[1. Discover] --> B[2. Roles & Workflows]
-    B --> C[3. Simulate]
-    C --> D[4. Verify & Reproducers]
-    C --> E[5. Audit PDFs & Ledger]
+    A[Discover<br/>OpenAPI + Tree-sitter AST] --> B[Model<br/>Canonical API Graph<br/>Roles & Workflows]
+    B --> C[Simulate<br/>Stateful Actor Swarm<br/>+ Partitioned WorldBus]
+    C --> D[Verify<br/>Stage 4 Invariants<br/>& Anomaly Detectors]
+    D --> E[Reproduce<br/>Minimal cURL / pytest<br/>Evidence Bundles]
+    E --> F[Audit<br/>Canonical Ledger &<br/>SHA-256 Verified PDFs]
 ```
 
-1. **Discover (`crucible discover`)** ? Extracts routes, auth schemes, schemas, and data-flow dependencies into `.crucible/api_graph.json`.
-2. **Roles & Workflows (`crucible ui` / `crucible compile`)** ? Infers roles and CRUD/multi-role journeys into `.crucible/roles.yaml` and `.crucible/workflows.yaml`, validated by a 1-agent auth check and 5-agent dry run.
-3. **Simulate (`crucible simulate`)** ? Runs high-scale actor swarms (up to 9,000+ concurrent identities) via `WaveSimulationScheduler` and `WorldBus` with off-loop trace writing and cleanup-safe abandonment.
-4. **Verify (`crucible verify`)** ? Flags 5xx errors, auth leaks, latency spikes, schema drift, and invariant breaks, exporting minimal `curl` and `pytest` reproducers.
-5. **Audit (`crucible report`)** ? Produces Grouped Reports and paginated Full Audit Dossiers backed by an embedded, SHA-256-verified JSON ledger.
+1. **Discover (`crucible discover`)** -- Parses OpenAPI specs and runs Tree-sitter AST extraction (Python, TypeScript/JS, Go, Java, C#) into `.crucible/api_graph.json`, supporting dynamic registration, seeded account pools, static tokens, and HTTP Basic auth.
+2. **Model (`roles.yaml` + `workflows.yaml`)** -- Compiles single-role or multi-role workflows with dynamic response extraction (chaining created IDs/slugs) and partitioned `WorldBus` event handoffs (e.g., Customer -> Merchant -> Rider).
+3. **Simulate (`crucible simulate`)** -- Executes deterministic high-concurrency actor waves (with optional LLM policy mixing via `--llm-ratio` and shared-entity contention via Hot Pool `K`), recording every request in `traces.jsonl`.
+4. **Verify, Reproduce & Audit** -- Evaluates universal checks (5xx faults, network failures, auth leaks, latency spikes) and custom domain invariants, exporting minimal `curl`/`pytest` reproducers, canonical reconciliation checks, and SHA-256-sealed audit PDFs.
 
 ---
 
-## Proven at Scale
+## What a Finding & Reproducer Looks Like
 
-Verified across **7 backend repositories** spanning Python, TypeScript, Go, and Java ? **39 runs**, **65,089 synthetic actors**, **779,940 HTTP requests**, **98,585 completed workflows**, and **165 Stage 4 findings** recorded in the central benchmark ledger (peak flagship runs total **44,069 actors** and **639,755 requests**).
+Every Stage 4 alert is deduplicated across runs and tracked through an explicit validation lifecycle (**Observed -> Deduplicated -> Reproducer Generated -> Reproducer Executed -> Confirmed / False Positive / Inconclusive**):
 
-| Repository | Stack | Peak Run | Actors | Requests | RPS | p50 / p95 / p99 (ms) | 2xx / 4xx / 5xx / NET | Stage 4 |
-| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| **node-express-realworld** | javascript, typescript / express | `sim_20261230_131242` | 9,000 | 165,209 | 42.14 | 456.2 / 4324.8 / 4718.6 | 165,208 / 0 / 0 / 1 | FAILED (3) |
-| **go-gin-realworld** | go / gin | `sim_20261230_184402` | 9,000 | 138,627 | 47.21 | 157.9 / 2905.0 / 3920.5 | 138,608 / 19 / 0 / 0 | PASSED (1) |
-| **spring-petclinic-rest** | Java / Spring Boot | `sim_20261231_115412` | 8,000 | 134,196 | 100.11 | 14.2 / 69.3 / 89.4 | 134,196 / 0 / 0 / 0 | PASSED (0) |
-| **fastapi-template** | python, tsx, typescript / fastapi | `sim_20261229_113532` | 7,000 | 91,523 | 45.71 | 565.8 / 2808.4 / 4165.0 | 91,521 / 0 / 0 / 2 | FAILED (4) |
-| **sieve** | python, tsx, typescript / fastapi | `sim_20261229_132657` | 9,000 | 87,540 | 10.84 | 2993.2 / 10001.7 / 15018.2 | 82,129 / 3,959 / 0 / 1,452 | FAILED (39) |
-| **dromikos** | javascript, python, tsx, typescript / fastapi | `sim_20261228_094336` | 1,069 | 14,269 | 30.25 | 674.9 / 3273.9 / 3676.5 | 14,269 / 0 / 0 / 0 | PASSED (3) |
-| **logeon** | javascript, python, tsx, typescript / fastapi | `sim_20261227_121606` | 1,000 | 8,391 | 4.73 | 754.8 / 2845.5 / 4322.5 | 8,388 / 0 / 0 / 3 | FAILED (18) |
+```json
+{
+  "finding_id": "FINDING-006",
+  "workspace": "sieve",
+  "severity": "CRITICAL",
+  "category": "unhandled_5xx",
+  "endpoint": "GET:/api/v1/movies/{movie_id}",
+  "status": "reproducer_exported",
+  "evidence": {
+    "status_codes": [500],
+    "trace_source": ".crucible/runs/sim_20261226_071200/traces.jsonl"
+  }
+}
+```
 
-> Full ledger covering **all 39 runs** (smoke, mid-scale, no-auth vs. auth, and stress waves) is documented in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
+Crucible exports both a standalone `curl` command and a `pytest` reproducer into `.crucible/runs/<run_id>/reproducers/` so engineers can inspect and run the failure in isolation before marking it `confirmed` or `false_positive`.
+
+---
+
+## Benchmarks
+
+<!-- BENCHMARK:START -->
+<!-- Auto-generated from benchmarks/ledger.json | Protocol v1.0 | Crucible 72a9b754 | 2027-01-01T19:29:02+00:00 -->
+
+Auto-synced from [`benchmarks/ledger.json`](benchmarks/ledger.json) (Protocol v1.0, Crucible commit `72a9b754`). See [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) for the complete 52-run audit log and [`docs/BENCHMARK_METHODOLOGY.md`](docs/BENCHMARK_METHODOLOGY.md) for protocol rules.
+
+| Metric | Value |
+| :--- | :--- |
+| **Repositories Tested** | **9** (6 external open-source backends + 3 reference apps) |
+| **Total Simulation Runs** | **52** (47 `COMPLETED`, 1 `DEGRADED`, 4 `ABORTED`) |
+| **Cumulative HTTP Requests** | **1,002,104** across **68,481** synthetic actor instances |
+| **Workflows Completed / Abandoned** | **145,933** / **23,475** (WorldBus events processed: **58,029**) |
+| **Stage 4 Findings Lifecycle** | **103** unique (221 observations) -> **103** reproducers exported, **5** adjudicated false positives, **0** confirmed defects (execution validation pending) |
+
+### Track B -- Representative Scale & Capability Runs (Per Target)
+
+> **Comparability Note:** These flagship runs use workload configurations tailored to each application's architecture and single-host Docker limits (rounds, concurrency, and RPS caps vary). Treat this table as **capability & scale evidence**, not an apples-to-apples speed ranking. Controlled Track A parity runs and Hot Pool `K > 0` contention benchmarks are defined in [`docs/BENCHMARK_METHODOLOGY.md`](docs/BENCHMARK_METHODOLOGY.md).
+
+| Repository | Run ID | Config (R/C/RPS/LLM) | Actors | Requests | RPS | p50 / p95 (ms) | Err % | WorldBus | Stage 4 (Post-Triage) | Target SHA |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- | :--- |
+| **aspnetcore-realworld** | `sim_20270101_223259` | 20r / c20 / 200rps / 0% | 500 | 64,450 | 54.94 | 57.82 / 385.66 | 0.6% | N/A | FAILED (0c/1h/1w, 5 fp) | `94e18d8c` |
+| **dromikos** | `sim_20261228_094336` | 1r / c30 / 80rps / 0% | 1,069 | 14,269 | 30.25 | 674.91 / 3273.92 | 0.0% | 1800/1800 (drop 0) | PASSED (0c/0h/3w) | `47211640` |
+| **fastapi-template** | `sim_20261229_113532` | 3r / c40 / 120rps / 0% | 7,000 | 91,523 | 45.71 | 565.78 / 2808.45 | 0.0% | N/A | FAILED (0c/2h/2w) | `7578e890` |
+| **go-gin-realworld** | `sim_20261230_184402` | 2r / c25 / 150rps / 0% | 9,000 | 138,627 | 47.21 | 157.92 / 2905.04 | 0.01% | N/A | PASSED (0c/0h/1w) | `de2be2ab` |
+| **jhipster-sample-app** | `sim_20261231_231738` | 35r / c10 / 250rps / 0% | 1,000 | 105,994 | 37.98 | 18.8 / 52.79 | 0.0% | 52493/52499 (drop 0) | FAILED (0c/2h/1w) | `cd6f935f` |
+| **logeon** | `sim_20261227_121606` | 1r / c8 / 25rps / 0% | 1,000 | 8,391 | 4.73 | 754.81 / 2845.53 | 0.04% | N/A | FAILED (0c/3h/15w) | `b554ffbe` |
+| **node-express-realworld** | `sim_20261230_131242` | 2r / c40 / 150rps / 5% | 9,000 | 165,209 | 42.14 | 456.22 / 4324.78 | 0.0% | N/A | FAILED (0c/1h/2w) | `30b68e1e` |
+| **sieve** | `sim_20261229_132657` | 1r / c40 / 120rps / 0% | 9,000 | 87,540 | 10.84 | 2993.18 / 10001.67 | 6.18% | N/A | FAILED (0c/18h/21w) | `92a61740` |
+| **spring-petclinic-rest** | `sim_20261231_115412` | 3r / c40 / 180rps / 0% | 8,000 | 134,196 | 100.11 | 14.17 / 69.34 | 0.0% | N/A | PASSED (0c/0h/0w) | `04e7c085` |
+
+<!-- BENCHMARK:END -->
 
 ---
 
 ## Web Control Plane
 
-Launch the local FastAPI + React/TypeScript control plane with `uv run crucible ui`:
+`uv run crucible ui` serves a localhost-only React + FastAPI control plane (`127.0.0.1:8787`) organized into six views:
 
-| Screen | Capabilities |
+- **Workspaces & Runtime Intake** -- Open local repos or clone GitHub sandboxes, probe `/health` and `/openapi.json`, and manage Docker/native targets.
+- **Discovery & Auth Studio** -- Inspect discovered routes, configure auth modes, and run a 1-agent auth check before simulating.
+- **Workflow Builder** -- Edit YAML workflows, configure extractors and `WorldBus` handoffs, and run 5-agent dry runs.
+- **Mission Control** -- Launch/abort simulations with live 250 ms SSE telemetry (RPS, p50/p95 latency, status breakdown, WorldBus queue depths).
+- **Run History & Central Ledger** -- Filter cross-workspace runs, inspect Stage 4 findings, and export Markdown/CSV/JSON ledgers.
+- **Audit Reports & Verification** -- Generate Grouped/Full Audit PDFs, check 12+17 canonical/PDF integrity gates, and verify uploaded PDFs against embedded SHA-256 ledger digests.
+
+---
+
+## Documentation
+
+| Document | Scope |
 | :--- | :--- |
-| **01 Workspaces** | Open local repos or clone public GitHub URLs into isolated sandboxes; auto-detect Compose, Dockerfile/Auto-Docker, or Native drivers (Python, Node, Go, Rust, Java/Maven/Gradle, .NET) with centralized diagnostics and 1-click fixes. |
-| **02 Discovery & Auth** | Run OpenAPI + Tree-sitter discovery, inspect data-flow edges, configure per-role auth (`Dynamic Register`, `Seeded Pool`, `Static Token` incl. HTTP Basic/API Key, `No-Auth`), and run a 1-Agent Auth Sanity Check. |
-| **03 Workflow Builder** | Edit auto-synthesized single- or multi-role workflows, wire `WorldBus` handoffs (`emits_event` -> `waits_for_event`, `partition_by`), and validate with a 5-Agent Dry Run. |
-| **04 Mission Control** | Configure actor counts, concurrency, RPS caps, rounds, seed, and LLM ratio with live 250 ms SSE charts, status splits, WorldBus queue depths, and 1-click Abort. |
-| **05 Test Findings** | Inspect endpoint tail-latency anatomy, workflow funnels, correlated journey replays, Stage 4 reproducers, run-over-run regression diffs, and JSON/CSV/PDF exports. |
-| **06 Reports & Ledger** | Generate Grouped & Full Audit PDFs, verify SHA-256 tamper-evidence via drag-and-drop upload, query embedded ledgers, and sync/export the cross-workspace Benchmark Ledger. |
+| [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) | Complete 52-run audit ledger, flagship scorecard, and deduplicated finding register (auto-generated) |
+| [`docs/BENCHMARK_METHODOLOGY.md`](docs/BENCHMARK_METHODOLOGY.md) | Protocol v1.0, Track A vs. Track B separation, finding lifecycle, and Hot Pool `K` contention design |
+| [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) | Evidence-backed framework, language, and auth-mode support matrix |
+| [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) | Explicit detection boundaries, single-host caveats, and known edge cases |
+| [`SECURITY.md`](SECURITY.md) | Local threat model, target safety boundaries, and responsible disclosure |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Bounded contribution areas (adapters, workflows, seeded-defect suites, detectors) |
 
 ---
 
-## Quickstart
+## Development & Verification
 
 ```bash
-# Install dependencies
-uv sync
-
-# Launch the Web Control Plane (recommended)
-uv run crucible ui
-
-# Or run the CLI pipeline directly
-uv run crucible discover --repo /path/to/backend --target [http://127.0.0.1:8000](http://127.0.0.1:8000)
-uv run crucible simulate --repo /path/to/backend --target [http://127.0.0.1:8000](http://127.0.0.1:8000) --role user=100 --rounds 3 --verify
-uv run crucible report --repo /path/to/backend --run-id <run_id>
-```
-
----
-
-## Multi-Role Workflows
-
-Crucible models asynchronous producer/consumer systems (e.g., customer -> merchant -> rider) with partitioned `WorldBus` queues:
-
-```yaml
-- step_id: place_order
-  role: customer
-  action: POST:/api/orders
-  emits_event: order_created
-  partition_by: merchant_id
-- step_id: accept_order
-  role: merchant
-  action: POST:/api/orders/{order_id}/accept
-  waits_for_event: order_created
-  partition_by: merchant_id
-```
-
----
-
-## Artifacts & Verification
-
-Every run writes self-contained, credential-redacted artifacts under `<workspace>/.crucible/runs/<run_id>/`:
-
-- `sim_manifest.json` ? Actor lifecycle states, configuration, throughput/latency summary, and cleanup metrics.
-- `traces.jsonl` ? Off-loop streamed, redacted HTTP traces with compact variable snapshots.
-- `resource_metrics.csv` ? Periodic host CPU, RSS memory, and asyncio `event_loop_lag_ms` telemetry.
-- `report.md` & `reproducers/` ? Stage 4 findings plus standalone `curl` and `pytest` reproducers.
-- `*_grouped_report.pdf` & `*_full_dossier.pdf` ? Audit PDFs with an embedded lossless JSON ledger and SHA-256 verification gate.
-
----
-
-## Development & Tests
-
-```bash
+# Run the test suite (119 tests)
 uv run pytest -q
+
+# Verify benchmark docs match benchmarks/ledger.json (runs in CI)
+python scripts/sync_benchmark_docs.py --check
 ```

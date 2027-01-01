@@ -196,6 +196,26 @@ def check_unhandled_5xx_and_network(
 # --- Check 2: Auth Boundary Leaks ---
 
 
+_AUTH_BOOTSTRAP_SUFFIXES = (
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/authenticate",
+    "/register",
+    "/signup",
+    "/sign-up",
+    "/token",
+    "/oauth/token",
+)
+
+
+def _is_auth_bootstrap_route(method: str, path_or_url: str) -> bool:
+    if method.upper() != "POST":
+        return False
+    clean = path_or_url.split("?", 1)[0].rstrip("/").lower()
+    return any(clean.endswith(sfx) for sfx in _AUTH_BOOTSTRAP_SUFFIXES)
+
+
 def check_auth_boundary_leaks(
     events: list[HTTPTraceEvent],
     graph: CanonicalAPIGraph,
@@ -211,7 +231,9 @@ def check_auth_boundary_leaks(
         thought_is_bypass = _infer_attack_type(ev.agent_thought) == "auth_bypass"
 
         missing_or_forged_creds = False
-        if ep is not None and ep.auth.scheme != AuthSchemeType.NONE:
+        ev_method = str(ev.method.value if hasattr(ev.method, 'value') else ev.method)
+        ev_path = (ep.path if ep is not None else ev.url) or ''
+        if ep is not None and ep.auth.scheme != AuthSchemeType.NONE and not _is_auth_bootstrap_route(ev_method, ev_path):
             header_name = (ep.auth.header_or_cookie_name or "Authorization").lower()
             hdr_val = _header_lookup(ev.request_headers, header_name)
             cookie_val = _header_lookup(ev.request_headers, "cookie")
