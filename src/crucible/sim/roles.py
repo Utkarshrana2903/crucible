@@ -597,3 +597,110 @@ def load_or_infer_role_catalog(
 
     catalog.save_yaml(roles_path)
     return catalog
+
+
+def discover_seeded_credentials(
+    repo_path: Path,
+    graph: CanonicalAPIGraph | None = None,
+) -> dict[str, Any]:
+    """Scan common dev seed files (users.csv, data.sql, seed.*) and detect activation-gated /register."""
+    import csv as _csv
+    import json as _json
+
+    skip_dirs = {".git", "node_modules", "target", "build", "dist", ".venv", "venv", ".crucible", "__pycache__", "bin", "obj"}
+    seed_names = {"users.csv", "user.csv", "accounts.csv", "data.sql", "import.sql", "seed.sql", "seed.json", "users.json", "seed.py", "seed.ts", "seed.js"}
+
+    suggestions: list[dict[str, str]] = []
+    seen_keys: set[tuple[str, str]] = set()
+    sources: list[str] = []
+
+    def _add(login: str, email: str, password: str, role_hint: str, source: str) -> None:
+        ident = (login or email).strip()
+        if not ident or len(ident) > 80:
+            return
+        key = (ident.lower(), role_hint.lower())
+        if key in seen_keys:
+            return
+        seen_keys.add(key)
+        entry: dict[str, str] = {"role_hint": role_hint or "user", "source": source}
+        if login:
+            entry["username"] = login.strip()
+        if email:
+            entry["email"] = email.strip()
+        entry["password"] = password if (password and not password.startswith("$2") and not password.startswith("$argon")) else (login.strip() or "password")
+        suggestions.append(entry)
+
+    if repo_path.is_dir():
+        for p in repo_path.rglob("*"):
+            if len(suggestions) >= 12:
+                break
+            if any(part in skip_dirs for part in p.parts):
+                continue
+            if not p.is_file() or p.name.lower() not in seed_names:
+                continue
+            try:
+                if p.stat().st_size > 200_000:
+                    continue
+                text = p.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            rel = str(p.relative_to(repo_path))
+
+            if p.suffix.lower() == ".csv":
+                first_line = text.splitlines()[0] if text.splitlines() else ""
+                delim = ";" if (";" in first_line and "," not in first_line) else ","
+                reader = _csv.DictReader(text.splitlines(), delimiter=delim)
+                for row in reader:
+                    low_row = {str(k or "").strip().lower(): str(v or "").strip() for k, v in row.items()}
+                    login = low_row.get("login") or low_row.get("username") or low_row.get("user_name") or ""
+                    email = low_row.get("email") or ""
+                    pwd = low_row.get("password") or low_row.get("password_hash") or ""
+                    role_h = low_row.get("role") or ("admin" if "admin" in login.lower() or "admin" in email.lower() else "user")
+                    if login or email:
+                        _add(login, email, pwd, role_h, rel)
+                        if rel not in sources:
+                            sources.append(rel)
+
+            elif p.suffix.lower() == ".json":
+                try:
+                    data = _json.loads(text)
+                    rows = data if isinstance(data, list) else (data.get("users") if isinstance(data, dict) else [])
+                    if isinstance(rows, list):
+                        for item in rows[:10]:
+                            if isinstance(item, dict):
+                                login = str(item.get("username") or item.get("login") or "")
+                                email = str(item.get("email") or "")
+                                pwd = str(item.get("password") or "")
+                                role_h = str(item.get("role") or ("admin" if "admin" in (login + email).lower() else "user"))
+                                if login or email:
+                                    _add(login, email, pwd, role_h, rel)
+                                    if rel not in sources:
+                                        sources.append(rel)
+                except Exception:
+                    pass
+
+            else:
+                emails = re.findall(r"[\x27\x22]([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+)[\x27\x22]", text)
+                for em in emails[:6]:
+                    role_h = "admin" if "admin" in em.lower() else "user"
+                    login = em.split("@", 1)[0]
+                    _add(login, em, "", role_h, rel)
+                    if rel not in sources:
+                        sources.append(rel)
+
+    activation_eps: list[str] = []
+    has_register = False
+    if graph is not None:
+        for ep in graph.endpoints:
+            low_p = ep.path.lower()
+            if _is_register_endpoint(ep):
+                has_register = True
+            if any(tok in low_p for tok in ("/activate", "/verify-email", "/confirm-email", "/email-verification", "/account/verify")):
+                activation_eps.append(ep.id)
+
+    return {
+        "activation_gated_register": bool(has_register and activation_eps),
+        "activation_endpoints": activation_eps,
+        "seeded_suggestions": suggestions,
+        "seed_sources": sources,
+    }

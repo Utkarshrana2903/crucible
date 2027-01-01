@@ -252,8 +252,10 @@ def get_roles_payload(repo_path: Path) -> dict[str, Any]:
             graph = _load_graph(repo_path)
             cat = load_or_infer_role_catalog(graph, roles_path, force_refresh=False)
             return {"exists": True, **_normalize_roles_payload(cat.model_dump(mode="json"))}
+        from crucible.sim.roles import discover_seeded_credentials
+        _auth_hints = discover_seeded_credentials(repo_path, graph)
         return {"exists": False, "roles": [], "actions": [], "schema_version": "1.0", "repo_name": repo_path.name}
-    raw = yaml.safe_load(roles_path.read_text(encoding="utf-8")) or {}
+    raw = yaml.safe_load(roles_path.read_text(encoding="utf-8")) or { "activation_gated_register": _auth_hints["activation_gated_register"], "activation_endpoints": _auth_hints["activation_endpoints"], "seeded_suggestions": _auth_hints["seeded_suggestions"], "seed_sources": _auth_hints["seed_sources"],}
     if not isinstance(raw, dict):
         raw = {}
     return {"exists": True, **_normalize_roles_payload(raw)}
@@ -309,6 +311,24 @@ def save_roles_payload(repo_path: Path, payload: dict[str, Any]) -> dict[str, An
     return {"exists": True, **_normalize_roles_payload(dumped)}
 
 
+
+def _preflight_tcp_check(target_url: str, timeout: float = 1.0) -> None:
+    """Fast TCP reachability check so offline targets fail in ~1s instead of 4.6s retry loops."""
+    import socket
+    from urllib.parse import urlparse
+
+    parsed = urlparse(target_url)
+    host = parsed.hostname
+    if not host:
+        return
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return
+    except OSError as exc:
+        raise ValueError(f"Port unreachable at {host}:{port} ({target_url}) ? start the target service first.") from exc
+
+
 async def test_role_auth(
     repo_path: Path,
     *,
@@ -323,6 +343,7 @@ async def test_role_auth(
     url = target_url.strip().rstrip("/")
     if not is_localhost_url(url) and not allow_non_localhost:
         raise ValueError("Non-localhost auth test blocked unless allow_non_localhost=true.")
+    _preflight_tcp_check(url)
 
     graph = _load_graph(repo_path)
     roles_path = repo_path / ".crucible" / "roles.yaml"
@@ -575,6 +596,7 @@ async def run_workflow_dry_run(
     url = target_url.strip().rstrip("/")
     if not is_localhost_url(url) and not allow_non_localhost:
         raise ValueError("Non-localhost dry-run blocked unless allow_non_localhost=true.")
+    _preflight_tcp_check(url)
 
     roles_data = get_roles_payload(repo_path)
     wf_data = get_workflows_payload(repo_path)
