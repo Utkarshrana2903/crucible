@@ -21,3 +21,6 @@ build/
 .idea/
 web/node_modules/
 web/dist/
+
+# Raw Protocol v1.0 archived run traces and PDFs
+crucible-benchmark-suite/targets/*/runs/

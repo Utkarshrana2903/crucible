@@ -1,0 +1,40 @@
+{
+  "protocol_version": "1.0",
+  "repo_name": "jhipster-sample-app",
+  "repo_path": "C:\\Users\\utkar\\.crucible\\sandboxes\\jhipster-jhipster-sample-app",
+  "group": "group_b_complexity",
+  "recorded_at": "2026-12-31T17:50:45+00:00",
+  "target_git": {
+    "commit_sha_40": "cd6f935f6733d51b7051d1f50d418263ebc0dcd2",
+    "branch": "main",
+    "repo_url": "https://github.com/jhipster/jhipster-sample-app",
+    "last_commit_date": "2026-12-04T18:16:52-07:00",
+    "dirty_working_tree": true
+  },
+  "crucible_git": {
+    "commit_sha_40": "b5912caa803dd280c133f44b4be1f27ed00bf1ea",
+    "branch": "main",
+    "repo_url": "https://github.com/Utkarshrana2903/crucible.git",
+    "last_commit_date": "2026-12-31T22:46:57+05:30",
+    "dirty_working_tree": true
+  },
+  "lockfile_sha256s": {
+    "package-lock.json": "aaf582e658f135cd4c3d128e4a446be7596d58fc056e797f9097928df2471e79",
+    "pom.xml": "ec3d1a8477f0fb670b7cda7611070d9ecc995faf4145836c66b06cd30fe48e49"
+  },
+  "ground_truth_language": "java",
+  "ground_truth_framework": "spring",
+  "detected_language": "java",
+  "detected_framework": "spring",
+  "lang_fw_detection_grade": "PASS",
+  "host_machine": {
+    "os": "Windows 10",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "cpu_count": 12,
+    "ram_gb": null,
+    "python_version": "3.11.9",
+    "docker_version": "Docker version 29.10.1, build c48360f",
+    "topology": "co-located"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "protocol_version": "1.0",
+  "repo_name": "aspnetcore-realworld",
+  "repo_path": "C:\\Users\\utkar\\.crucible\\sandboxes\\realworld-apps-aspnetcore-realworld-example-app",
+  "group": "group_a_common_api",
+  "recorded_at": "2026-12-31T07:19:54+00:00",
+  "target_git": {
+    "commit_sha_40": "94e18d8c8d8f98e989d72307401d3bc0ec8bf3e5",
+    "branch": "master",
+    "repo_url": "https://github.com/realworld-apps/aspnetcore-realworld-example-app",
+    "last_commit_date": "2026-12-30T15:24:04Z",
+    "dirty_working_tree": false
+  },
+  "crucible_git": {
+    "commit_sha_40": "b04cc3bb6e140a9b665f5627d1bfe63ff6d80a92",
+    "branch": "main",
+    "repo_url": "https://github.com/Utkarshrana2903/crucible.git",
+    "last_commit_date": "2026-12-31T12:45:04+05:30",
+    "dirty_working_tree": false
+  },
+  "lockfile_sha256s": {},
+  "ground_truth_language": null,
+  "ground_truth_framework": null,
+  "detected_language": "csharp",
+  "detected_framework": "aspnetcore",
+  "lang_fw_detection_grade": "N/A",
+  "host_machine": {
+    "os": "Windows 10",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "cpu_count": 12,
+    "ram_gb": null,
+    "python_version": "3.11.9",
+    "docker_version": "Docker version 29.10.1, build c48360f",
+    "topology": "co-located"
+  }
+}

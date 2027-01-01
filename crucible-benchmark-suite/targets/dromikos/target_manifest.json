@@ -1,0 +1,37 @@
+{
+  "protocol_version": "1.0",
+  "repo_name": "dromikos",
+  "repo_path": "C:\\Users\\utkar\\Desktop\\dromikos",
+  "group": "group_b_complexity",
+  "recorded_at": "2026-12-31T17:56:40+00:00",
+  "target_git": {
+    "commit_sha_40": "472116406313c19641d286874ad7ccbe38aff8fe",
+    "branch": "main",
+    "repo_url": "https://github.com/Utkarshrana2903/dromikos.git",
+    "last_commit_date": "2026-12-24T20:34:02+05:30",
+    "dirty_working_tree": true
+  },
+  "crucible_git": {
+    "commit_sha_40": "b5912caa803dd280c133f44b4be1f27ed00bf1ea",
+    "branch": "main",
+    "repo_url": "https://github.com/Utkarshrana2903/crucible.git",
+    "last_commit_date": "2026-12-31T22:46:57+05:30",
+    "dirty_working_tree": true
+  },
+  "lockfile_sha256s": {},
+  "ground_truth_language": "python",
+  "ground_truth_framework": "fastapi",
+  "detected_language": "python",
+  "detected_framework": "fastapi",
+  "lang_fw_detection_grade": "PASS",
+  "host_machine": {
+    "os": "Windows 10",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "cpu_count": 12,
+    "ram_gb": null,
+    "python_version": "3.11.9",
+    "docker_version": "Docker version 29.10.1, build c48360f",
+    "topology": "co-located"
+  }
+}

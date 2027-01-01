@@ -1,0 +1,39 @@
+{
+  "protocol_version": "1.0",
+  "repo_name": "fastapi-template",
+  "repo_path": "C:\\Users\\utkar\\.crucible\\sandboxes\\fastapi-full-stack-fastapi-template",
+  "group": "group_b_complexity",
+  "recorded_at": "2026-12-31T17:56:30+00:00",
+  "target_git": {
+    "commit_sha_40": "7578e890e346fad139e34ce8900fd6b72ef7ccb1",
+    "branch": "master",
+    "repo_url": "https://github.com/fastapi/full-stack-fastapi-template",
+    "last_commit_date": "2026-12-21T23:02:56Z",
+    "dirty_working_tree": true
+  },
+  "crucible_git": {
+    "commit_sha_40": "b5912caa803dd280c133f44b4be1f27ed00bf1ea",
+    "branch": "main",
+    "repo_url": "https://github.com/Utkarshrana2903/crucible.git",
+    "last_commit_date": "2026-12-31T22:46:57+05:30",
+    "dirty_working_tree": true
+  },
+  "lockfile_sha256s": {
+    "uv.lock": "da0c054df0dffbf552c7235fe6a31df13d4fefb8a8e16e12ecc7b924c9541cd6"
+  },
+  "ground_truth_language": "python",
+  "ground_truth_framework": "fastapi",
+  "detected_language": "python",
+  "detected_framework": "fastapi",
+  "lang_fw_detection_grade": "PASS",
+  "host_machine": {
+    "os": "Windows 10",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "cpu_count": 12,
+    "ram_gb": null,
+    "python_version": "3.11.9",
+    "docker_version": "Docker version 29.10.1, build c48360f",
+    "topology": "co-located"
+  }
+}
