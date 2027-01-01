@@ -360,6 +360,7 @@ class WaveSimulationScheduler:
         rounds: int = 1,
         duration_seconds: float | None = None,
         event_timeout: float = 5.0,
+    contention_pool_size: int = 0,
     ) -> None:
         self.workflow_engine = workflow_engine
         self.concurrency = max(1, concurrency)
@@ -514,6 +515,20 @@ class WaveSimulationScheduler:
 
 
 
+    def _effective_event_timeout(self) -> float:
+        """Auto-scale WorldBus consumer wait above observed recent p95 latency (capped at 60s)."""
+        base = max(0.5, float(self.event_timeout))
+        toolkit = getattr(self.workflow_engine, "toolkit", None)
+        lats = getattr(toolkit, "latencies_ms", None)
+        if not lats or len(lats) < 10:
+            return base
+        recent = sorted(float(x) for x in lats[-200:])
+        p95_ms = recent[min(len(recent) - 1, int(round(0.95 * (len(recent) - 1))))]
+        p95_s = p95_ms / 1000.0
+        if p95_s * 2.0 + 2.0 > base:
+            return min(60.0, round(p95_s * 2.0 + 2.0, 2))
+        return base
+
     async def _run_multi_role_waves(
         self,
         wf: WorkflowDefinition,
@@ -607,9 +622,9 @@ class WaveSimulationScheduler:
                             for _round_idx in range(self.rounds):
                                 if deadline is not None and loop.time() >= deadline:
                                     break
-                                remaining_timeout = self.event_timeout
+                                remaining_timeout = self._effective_event_timeout()
                                 if deadline is not None:
-                                    remaining_timeout = max(0.05, min(self.event_timeout, deadline - loop.time()))
+                                    remaining_timeout = max(0.05, min(self._effective_event_timeout(), deadline - loop.time()))
                                 res = await self.workflow_engine.run_role_workflow(
                                     wf,
                                     session,
@@ -733,6 +748,7 @@ async def run_simulation_pipeline(
     settings: CrucibleSettings | None = None,
     client_override: httpx.AsyncClient | None = None,
     llm_client_override: Any | None = None,
+    contention_pool_size: int = 0,
 ) -> SimRunResult:
     """End-to-end Milestone 6 multi-role simulation pipeline integrated with Stage 4 verification."""
     cfg = settings or get_settings()
@@ -858,6 +874,7 @@ async def run_simulation_pipeline(
             world_bus=world_bus,
             intelligence=intelligence,
             reauth_callback=factory.reauthenticate_actor,
+            contention_pool_size=contention_pool_size,
         )
         scheduler = WaveSimulationScheduler(
             workflow_engine=wf_engine,

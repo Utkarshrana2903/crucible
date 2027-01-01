@@ -469,6 +469,7 @@ class WorkflowEngine:
         world_bus: WorldBus,
         intelligence: Any | None = None,
         reauth_callback: Any | None = None,
+            contention_pool_size: int = 0,
     ) -> None:
         self.graph = graph
         self.role_catalog = role_catalog
@@ -479,6 +480,8 @@ class WorkflowEngine:
         self.reauth_callback = reauth_callback
         self._catalog_totals: dict[tuple[str, str], int] = {}
         self._taxonomy_counts: dict[str, tuple[str, int]] = {}
+        self.contention_pool_size = max(0, int(contention_pool_size))
+        self._hot_entity_pool: dict[str, list[Any]] = {}
 
     def _resolve_action_and_endpoint(
         self,
@@ -923,6 +926,9 @@ class WorkflowEngine:
             if _ep_res_key and pname.lower() in {"id", _ep_res_key, _ep_res_key.replace("_", "")}:
                 if consumed_event is not None and consumed_event.payload.get(_ep_res_key) is not None:
                     live = consumed_event.payload[_ep_res_key]
+                elif self.contention_pool_size > 0 and self._hot_entity_pool.get(_ep_res_key):
+                    _hpool = self._hot_entity_pool[_ep_res_key]
+                    live = self.policy._get_rng(session.record).choice(_hpool)
                 elif session.memory.has_var(_ep_res_key):
                     live = session.memory.get_var(_ep_res_key)
                 else:
@@ -1189,6 +1195,10 @@ class WorkflowEngine:
                 emitted_payload["id"] = primary_id
                 if res_key:
                     session.memory.set_var(res_key, primary_id)
+                    if self.contention_pool_size > 0:
+                        _pool = self._hot_entity_pool.setdefault(res_key, [])
+                        if primary_id not in _pool and len(_pool) < self.contention_pool_size:
+                            _pool.append(primary_id)
                     emitted_payload[res_key] = primary_id
 
             # Propagate created booking/order/ticket IDs when route uses sub-resource verb (e.g. POST /events/{id}/holds -> booking_id)
