@@ -13,7 +13,9 @@ from pydantic import BaseModel, Field
 
 from crucible.web.benchmark_ledger import (
     export_benchmark_ledger_sync,
+    adjudicate_finding_sync,
     get_benchmark_ledger_sync,
+    get_finding_register_sync,
     sync_all_workspaces_ledger_sync,
 )
 from crucible.web.findings_api import (
@@ -469,6 +471,22 @@ def create_app() -> FastAPI:
     @app.post("/api/benchmark-ledger/sync")
     async def api_sync_benchmark_ledger() -> dict[str, Any]:
         return await run_in_thread(sync_all_workspaces_ledger_sync)
+
+    @app.get("/api/benchmark-ledger/findings")
+    async def api_get_finding_register() -> dict[str, Any]:
+        return await run_in_thread(get_finding_register_sync)
+
+    @app.post("/api/benchmark-ledger/findings/adjudicate")
+    async def api_adjudicate_finding(payload: dict[str, Any]) -> dict[str, Any]:
+        fp = str(payload.get("fingerprint") or "").strip()
+        status = str(payload.get("status") or "").strip()
+        note = str(payload.get("note") or "")
+        if not fp or not status:
+            raise HTTPException(status_code=400, detail="fingerprint and status are required")
+        try:
+            return await run_in_thread(adjudicate_finding_sync, fp, status, note)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/benchmark-ledger/export")
     async def api_export_benchmark_ledger(format: str = Query(default="csv")):
