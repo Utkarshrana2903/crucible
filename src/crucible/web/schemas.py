@@ -74,6 +74,8 @@ class StartRunRequest(BaseModel):
     confirm_non_localhost: bool = False
     verify: bool = True
     cleanup_via_api: bool = True
+    event_timeout: float = Field(default=5.0, ge=0.5, le=120.0)
+    contention_pool_size: int = Field(default=0, ge=0, le=100)
 
 
 class FindingItem(BaseModel):

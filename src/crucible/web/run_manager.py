@@ -229,6 +229,8 @@ class RunManager:
                 run_id=job.run_id,
                 cleanup_via_api=job.request.cleanup_via_api,
                 verify=job.request.verify,
+                event_timeout=job.request.event_timeout,
+                contention_pool_size=job.request.contention_pool_size,
             )
             job.drain_new_traces()
             job.collector.snapshot(append_point=True)

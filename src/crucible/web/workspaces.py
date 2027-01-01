@@ -242,6 +242,22 @@ def list_workspaces() -> list[WorkspaceInfo]:
     return [build_workspace_info(e) for e in entries]
 
 
+
+def _maybe_auto_init_benchmark_target(repo_path: Path, slug_hint: str | None = None) -> None:
+    """Best-effort auto-registration in Protocol v1.0 suite when opening/cloning a workspace."""
+    suite_dir = Path("crucible-benchmark-suite")
+    if not suite_dir.is_dir():
+        return
+    try:
+        slug = (slug_hint or repo_path.name).strip().lower().replace(" ", "-")
+        if (suite_dir / "targets" / slug / "target_manifest.json").is_file():
+            return
+        from crucible.benchmark import init_target_core
+        init_target_core(repo_path, name=slug, group="group_b_complexity", suite_dir=suite_dir)
+    except Exception:
+        pass
+
+
 def open_workspace(repo_path_str: str, target_url: str = "http://127.0.0.1:8000", label: str | None = None) -> WorkspaceInfo:
     cleaned = repo_path_str.strip().strip('"').strip("'")
     repo_path = Path(cleaned).expanduser()
@@ -263,6 +279,7 @@ def open_workspace(repo_path_str: str, target_url: str = "http://127.0.0.1:8000"
         entry = {"repo_path": resolved, "target_url": target_norm, "label": (label or repo_path.name).strip()}
         entries.insert(0, entry)
     _save_registry_entries(entries)
+    _maybe_auto_init_benchmark_target(repo_path, entry.get('label'))
     return build_workspace_info(entry)
 
 
