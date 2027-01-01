@@ -4,7 +4,7 @@
 
 Discover your backend. Simulate its real-world actors. Find failures in state transitions, concurrency, ownership, and business invariants. Reproduce and audit the results.
 
-![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![uv](https://img.shields.io/badge/uv-managed-emerald) ![Tests](https://img.shields.io/badge/pytest-119%20passing-brightgreen) ![Protocol](https://img.shields.io/badge/benchmark%20protocol-v1.0-informational)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![uv](https://img.shields.io/badge/uv-managed-emerald) [![CI](https://github.com/Utkarshrana2903/crucible/actions/workflows/ci.yml/badge.svg)](https://github.com/Utkarshrana2903/crucible/actions/workflows/ci.yml) ![Protocol](https://img.shields.io/badge/benchmark%20protocol-v1.0-informational)
 
 [Why Crucible](#why-crucible) | [60-Second Quickstart](#60-second-quickstart) | [How It Works](#how-it-works) | [Finding & Reproducer](#what-a-finding--reproducer-looks-like) | [Benchmarks](#benchmarks) | [Compatibility](docs/COMPATIBILITY.md) | [Limitations](docs/LIMITATIONS.md) | [Security](SECURITY.md)
 
@@ -58,6 +58,9 @@ uv run crucible simulate \
 ```
 
 ---
+
+
+> **5-Minute Turnkey Demo (5 Seeded Bugs):** Want to see Crucible discover, reproduce, and confirm real defects (auth bypass, broken idempotency, invalid state-transition 500, IDOR, and a `Hot Pool K=1` inventory oversell race) without installing an external repo? Run `uv run pytest -v tests/test_seeded_defect_benchmark.py` or follow [`examples/order-booking-demo/README.md`](examples/order-booking-demo/README.md).
 
 ## How It Works
 
@@ -119,17 +122,17 @@ Auto-synced from [`benchmarks/ledger.json`](benchmarks/ledger.json) (Protocol v1
 
 > **Comparability Note:** These flagship runs use workload configurations tailored to each application's architecture and single-host Docker limits (rounds, concurrency, and RPS caps vary). Treat this table as **capability & scale evidence**, not an apples-to-apples speed ranking. Controlled Track A parity runs and Hot Pool `K > 0` contention benchmarks are defined in [`docs/BENCHMARK_METHODOLOGY.md`](docs/BENCHMARK_METHODOLOGY.md).
 
-| Repository | Run ID | Config (R/C/RPS/LLM) | Actors | Requests | RPS | p50 / p95 (ms) | Err % | WorldBus | Stage 4 (Post-Triage) | Target SHA |
-| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- | :--- |
-| **aspnetcore-realworld** | `sim_20270101_223259` | 20r / c20 / 200rps / 0% | 500 | 64,450 | 54.94 | 57.82 / 385.66 | 0.6% | N/A | FAILED (0c/1h/1w, 5 fp) | `94e18d8c` |
-| **dromikos** | `sim_20261228_094336` | 1r / c30 / 80rps / 0% | 1,069 | 14,269 | 30.25 | 674.91 / 3273.92 | 0.0% | 1800/1800 (drop 0) | PASSED (0c/0h/3w) | `47211640` |
-| **fastapi-template** | `sim_20261229_113532` | 3r / c40 / 120rps / 0% | 7,000 | 91,523 | 45.71 | 565.78 / 2808.45 | 0.0% | N/A | FAILED (0c/2h/2w) | `7578e890` |
-| **go-gin-realworld** | `sim_20261230_184402` | 2r / c25 / 150rps / 0% | 9,000 | 138,627 | 47.21 | 157.92 / 2905.04 | 0.01% | N/A | PASSED (0c/0h/1w) | `de2be2ab` |
-| **jhipster-sample-app** | `sim_20261231_231738` | 35r / c10 / 250rps / 0% | 1,000 | 105,994 | 37.98 | 18.8 / 52.79 | 0.0% | 52493/52499 (drop 0) | FAILED (0c/2h/1w) | `cd6f935f` |
-| **logeon** | `sim_20261227_121606` | 1r / c8 / 25rps / 0% | 1,000 | 8,391 | 4.73 | 754.81 / 2845.53 | 0.04% | N/A | FAILED (0c/3h/15w) | `b554ffbe` |
-| **node-express-realworld** | `sim_20261230_131242` | 2r / c40 / 150rps / 5% | 9,000 | 165,209 | 42.14 | 456.22 / 4324.78 | 0.0% | N/A | FAILED (0c/1h/2w) | `30b68e1e` |
-| **sieve** | `sim_20261229_132657` | 1r / c40 / 120rps / 0% | 9,000 | 87,540 | 10.84 | 2993.18 / 10001.67 | 6.18% | N/A | FAILED (0c/18h/21w) | `92a61740` |
-| **spring-petclinic-rest** | `sim_20261231_115412` | 3r / c40 / 180rps / 0% | 8,000 | 134,196 | 100.11 | 14.17 / 69.34 | 0.0% | N/A | PASSED (0c/0h/0w) | `04e7c085` |
+| Repository | Run ID | Config (R/C/RPS/LLM) | Actors | Requests | RPS | p50 / p95 (ms) | Err % | WorldBus | Stage 4 (Raw) | Stage 4 (Post-Triage) | Target SHA |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- | :--- | :--- |
+| **aspnetcore-realworld** | `sim_20270101_223259` | 20r / c20 / 200rps / 0% | 500 | 64,450 | 54.94 | 57.82 / 385.66 | 0.6% | N/A | FAILED (5c/1h/1w) | FAILED (0c/1h/1w, 5 fp) | `94e18d8c` |
+| **dromikos** | `sim_20261228_094336` | 1r / c30 / 80rps / 0% | 1,069 | 14,269 | 30.25 | 674.91 / 3273.92 | 0.0% | 1800/1800 (drop 0) | PASSED (0c/0h/3w) | PASSED (0c/0h/3w) | `47211640` |
+| **fastapi-template** | `sim_20261229_113532` | 3r / c40 / 120rps / 0% | 7,000 | 91,523 | 45.71 | 565.78 / 2808.45 | 0.0% | N/A | FAILED (0c/2h/2w) | FAILED (0c/2h/2w) | `7578e890` |
+| **go-gin-realworld** | `sim_20261230_184402` | 2r / c25 / 150rps / 0% | 9,000 | 138,627 | 47.21 | 157.92 / 2905.04 | 0.01% | N/A | PASSED (0c/0h/1w) | PASSED (0c/0h/1w) | `de2be2ab` |
+| **jhipster-sample-app** | `sim_20261231_231738` | 35r / c10 / 250rps / 0% | 1,000 | 105,994 | 37.98 | 18.8 / 52.79 | 0.0% | 52493/52499 (drop 0) | FAILED (0c/2h/1w) | FAILED (0c/2h/1w) | `cd6f935f` |
+| **logeon** | `sim_20261227_121606` | 1r / c8 / 25rps / 0% | 1,000 | 8,391 | 4.73 | 754.81 / 2845.53 | 0.04% | N/A | FAILED (0c/3h/15w) | FAILED (0c/3h/15w) | `b554ffbe` |
+| **node-express-realworld** | `sim_20261230_131242` | 2r / c40 / 150rps / 5% | 9,000 | 165,209 | 42.14 | 456.22 / 4324.78 | 0.0% | N/A | FAILED (0c/1h/2w) | FAILED (0c/1h/2w) | `30b68e1e` |
+| **sieve** | `sim_20261229_132657` | 1r / c40 / 120rps / 0% | 9,000 | 87,540 | 10.84 | 2993.18 / 10001.67 | 6.18% | N/A | FAILED (0c/18h/21w) | FAILED (0c/18h/21w) | `92a61740` |
+| **spring-petclinic-rest** | `sim_20261231_115412` | 3r / c40 / 180rps / 0% | 8,000 | 134,196 | 100.11 | 14.17 / 69.34 | 0.0% | N/A | PASSED (0c/0h/0w) | PASSED (0c/0h/0w) | `04e7c085` |
 
 <!-- BENCHMARK:END -->
 
@@ -164,7 +167,7 @@ Auto-synced from [`benchmarks/ledger.json`](benchmarks/ledger.json) (Protocol v1
 ## Development & Verification
 
 ```bash
-# Run the test suite (119 tests)
+# Run the full test suite (including the live 5-bug ground-truth benchmark)
 uv run pytest -q
 
 # Verify benchmark docs match benchmarks/ledger.json (runs in CI)

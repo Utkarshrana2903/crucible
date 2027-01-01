@@ -1,0 +1,48 @@
+{
+  "benchmark_id": "crucible-order-booking-seeded-v1",
+  "target_name": "order-booking-demo",
+  "defects": [
+    {
+      "defect_id": "BUG-001",
+      "name": "Missing authentication enforcement on admin summary",
+      "expected_category": "auth_bypass_leak",
+      "expected_endpoint": "GET:/api/orders/admin/summary",
+      "expected_severity": "critical",
+      "description": "Protected admin endpoint returns 200 OK without Authorization header."
+    },
+    {
+      "defect_id": "BUG-002",
+      "name": "Broken payment idempotency (duplicate charge)",
+      "expected_category": "broken_idempotency",
+      "expected_endpoint": "POST:/api/payments",
+      "expected_severity": "high",
+      "description": "Replaying the same Idempotency-Key creates distinct payment_id records."
+    },
+    {
+      "defect_id": "BUG-003",
+      "name": "Invalid state transition unhandled 500 crash",
+      "expected_category": "unhandled_5xx",
+      "expected_endpoint": "POST:/api/orders/{order_id}/ship",
+      "expected_severity": "critical",
+      "description": "Shipping an already-cancelled order raises unhandled RuntimeError (HTTP 500)."
+    },
+    {
+      "defect_id": "BUG-004",
+      "name": "Cross-user ownership leak (IDOR)",
+      "expected_category": "domain_invariant",
+      "expected_endpoint": "GET:/api/orders/{order_id}",
+      "expected_invariant_id": "inv_order_ownership",
+      "expected_severity": "high",
+      "description": "Authenticated user Bob can read Alice's order (body.owner_id != body.requester_id)."
+    },
+    {
+      "defect_id": "BUG-005",
+      "name": "Concurrent inventory oversell race (Hot Pool K=1)",
+      "expected_category": "domain_invariant",
+      "expected_endpoint": "POST:/api/orders",
+      "expected_invariant_id": "inv_non_negative_stock",
+      "expected_severity": "high",
+      "description": "Concurrent buyers on SKU-LAST-SEAT race past stock check and drive remaining_stock < 0."
+    }
+  ]
+}

@@ -176,6 +176,25 @@ def test_repro_{{ case.slug }}() -> None:
     assert len(unique_ids) <= 1, (
         f"Broken idempotency: replayed key created multiple distinct resources {unique_ids}"
     )
+{% elif case.category == "domain_invariant" and case.invariant_expression %}
+    from crucible.verifier.invariant_runner import safe_eval_expression
+
+    for resp in responses:
+        if 200 <= resp.status_code < 300:
+            try:
+                resp_body = resp.json()
+            except ValueError:
+                resp_body = resp.text
+            ok = bool(
+                safe_eval_expression(
+                    {{ case.invariant_expression | tojson }},
+                    {"status": resp.status_code, "body": resp_body, "headers": dict(resp.headers)},
+                )
+            )
+            assert ok, (
+                f"Domain invariant violated ({{ case.invariant_expression }}): "
+                f"status={resp.status_code}, body={resp_body}"
+            )
 {% else %}
     assert all(code < 500 for code in statuses), (
         f"Unhandled 5xx detected ({{ case.finding_id }}): statuses={statuses}"

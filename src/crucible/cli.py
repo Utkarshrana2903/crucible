@@ -667,6 +667,49 @@ def query_pdf(
 
 app.add_typer(benchmark_app, name="benchmark")
 
+
+
+@app.command("repro-validate")
+def repro_validate(
+    repo: Path = typer.Option(..., exists=True, file_okay=False, help="Path to target repository."),
+    target: str = typer.Option("http://127.0.0.1:8000", help="Running target base URL."),
+    run_id: str | None = typer.Option(None, help="Run ID to validate; defaults to latest run."),
+    reset_url: str | None = typer.Option(None, help="Optional POST URL called before each reproducer to reset state."),
+    ground_truth: Path | None = typer.Option(None, help="Optional ground_truth.json to score Precision/Recall/F1."),
+    timeout: float = typer.Option(30.0, min=5.0, help="Per-reproducer timeout in seconds."),
+) -> None:
+    """Execute exported pytest reproducers in isolation and record confirmed defects."""
+    from crucible.verifier.pipeline import resolve_run_dir
+    from crucible.verifier.reproducer_runner import evaluate_ground_truth, execute_reproducers
+    from crucible.verifier.schemas import VerificationReport
+
+    settings = get_settings()
+    run_dir = resolve_run_dir(settings.workspace_path(repo.resolve()) / "runs", run_id=run_id)
+    out_path = run_dir / "reproduction_result.json"
+    summary = execute_reproducers(
+        run_dir / "reproducers",
+        target,
+        timeout_seconds=timeout,
+        reset_url=reset_url,
+        output_path=out_path,
+    )
+    console.print(
+        f"[bold]Reproducer Validation ({run_dir.name})[/bold]: "
+        f"executed={summary.reproducers_executed}/{summary.reproducers_found} | "
+        f"[red]confirmed={summary.confirmed}[/red] | "
+        f"[green]not_reproduced={summary.not_reproduced}[/green] | "
+        f"inconclusive={summary.inconclusive}"
+    )
+    if ground_truth and ground_truth.is_file() and (run_dir / "verification.json").is_file():
+        report = VerificationReport.model_validate_json((run_dir / "verification.json").read_text(encoding="utf-8"))
+        score = evaluate_ground_truth(report, summary, ground_truth)
+        console.print(
+            f"[bold]Ground-Truth Score[/bold]: "
+            f"Precision={score['precision']:.2f} | Recall={score['recall']:.2f} | "
+            f"F1={score['f1']:.2f} | Confirmed={score['confirmed_defects']}/{score['total_seeded_defects']}"
+        )
+
+
 if __name__ == "__main__":
     app()
 

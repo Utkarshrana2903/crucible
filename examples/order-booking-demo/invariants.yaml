@@ -1,0 +1,17 @@
+invariants:
+  - id: inv_order_ownership
+    name: Order Ownership Isolation (No IDOR)
+    description: Authenticated order reads must only return orders owned by the requesting user.
+    scope: per_response
+    target_endpoint_ids:
+      - "GET:/api/orders/{order_id}"
+    expression: "body.owner_id == body.requester_id"
+    approved: true
+  - id: inv_non_negative_stock
+    name: Non-Negative Inventory Under Contention
+    description: Order creation must never oversell SKU inventory below zero.
+    scope: per_response
+    target_endpoint_ids:
+      - "POST:/api/orders"
+    expression: "body.remaining_stock >= 0"
+    approved: true

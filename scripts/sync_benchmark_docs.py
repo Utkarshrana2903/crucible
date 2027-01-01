@@ -116,15 +116,15 @@ def render_readme_block(data: dict) -> str:
         "",
         "> **Comparability Note:** These flagship runs use workload configurations tailored to each application's architecture and single-host Docker limits (rounds, concurrency, and RPS caps vary). Treat this table as **capability & scale evidence**, not an apples-to-apples speed ranking. Controlled Track A parity runs and Hot Pool `K > 0` contention benchmarks are defined in [`docs/BENCHMARK_METHODOLOGY.md`](docs/BENCHMARK_METHODOLOGY.md).",
         "",
-        "| Repository | Run ID | Config (R/C/RPS/LLM) | Actors | Requests | RPS | p50 / p95 (ms) | Err % | WorldBus | Stage 4 (Post-Triage) | Target SHA |",
-        "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- | :--- |",
+        "| Repository | Run ID | Config (R/C/RPS/LLM) | Actors | Requests | RPS | p50 / p95 (ms) | Err % | WorldBus | Stage 4 (Raw) | Stage 4 (Post-Triage) | Target SHA |",
+        "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- | :--- | :--- |",
     ]
     for r in flagships:
         lat = f"{r['latency_ms']['p50']} / {r['latency_ms']['p95']}"
         lines.append(
             f"| **{r['workspace_name']}** | `{r['run_id']}` | {_fmt_cfg(r)} | {r['actors']:,} | "
             f"{r['total_requests']:,} | {_fmt_rps(r)} | {lat} | {r['error_rate_pct']}% | "
-            f"{r['world_bus']['summary']} | {_fmt_s4_post(r)} | `{r['target_commit_sha'][:8]}` |"
+            f"{r['world_bus']['summary']} | {_fmt_s4_raw(r)} | {_fmt_s4_post(r)} | `{r['target_commit_sha'][:8]}` |"
         )
     lines.extend(["", END_MARKER])
     return "\n".join(lines)
