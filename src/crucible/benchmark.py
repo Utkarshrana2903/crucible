@@ -601,7 +601,7 @@ def archive_run(
     for cfg_name in ("api_graph.json", "roles.yaml", "workflows.yaml"):
         src_cfg = crucible_dir / cfg_name
         if src_cfg.is_file():
-            _link_or_copy(src_cfg, dst / cfg_name)
+            shutil.copy2(src_cfg, dst / cfg_name)
             h = _sha256_file(dst / cfg_name)
             if h:
                 raw_hashes[cfg_name] = h

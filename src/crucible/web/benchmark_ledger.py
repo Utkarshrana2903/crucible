@@ -317,14 +317,22 @@ def _build_ledger_row(run_id: str) -> dict[str, Any] | None:
     wb_status = f"{wb_proc}/{wb_pub or wb_proc} (drop {wb_drop})" if is_multi_role else "N/A"
 
     stage4_status = verif.get("stage4_status") or "PASSED"
-    stage4_label = f"{stage4_status} ? {crit_cnt} crit / {high_cnt} high / {warn_cnt} warn"
+    stage4_label = f"{stage4_status} - {crit_cnt} crit / {high_cnt} high / {warn_cnt} warn"
 
-    rounds_val = int(
-        manifest.get("rounds")
-        or run_meta.get("rounds")
-        or metrics.get("rounds")
-        or 1
-    )
+    raw_rounds = manifest.get("rounds") or run_meta.get("rounds") or metrics.get("rounds")
+    if raw_rounds:
+        rounds_val = int(raw_rounds)
+    else:
+        wf_done = int(metrics.get("workflows_completed") or 0)
+        wf_started = int(metrics.get("workflows_started") or 0)
+        act_done = int(metrics.get("actors_completed") or metrics.get("actors_authenticated") or 0)
+        role_cnt = len(manifest.get("role_counts") or {})
+        wf_ref = wf_done or wf_started
+        ratio = (wf_ref / act_done) if act_done > 0 else 0.0
+        if (role_cnt <= 1 and ratio >= 1.5) or ratio >= 4.0:
+            rounds_val = max(1, int(round(ratio)))
+        else:
+            rounds_val = 1
 
     return {
         "run_id": run_id,
@@ -494,48 +502,143 @@ def _render_csv_bytes(rows: list[dict[str, Any]]) -> bytes:
 
 
 def _render_markdown(rows: list[dict[str, Any]], totals: dict[str, Any], register: list[dict[str, Any]]) -> str:
+    def _classify_run(r: dict[str, Any]) -> str:
+        rps = float(r.get("achieved_rps") or 0.0)
+        err = float(r.get("error_rate_pct") or 0.0)
+        reqs = int(r.get("total_requests") or 0)
+        if rps <= 0.0 or err >= 25.0:
+            return "aborted/degraded"
+        if reqs >= 5000:
+            return "scale"
+        return "validation"
+
+    # Pick the best clean scale run per repository (highest requests among non-degraded runs)
+    best_by_repo: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        repo = str(r.get("workspace_name") or "unknown")
+        cls = _classify_run(r)
+        cur = best_by_repo.get(repo)
+        score = (1 if cls != "aborted/degraded" else 0, int(r.get("total_requests") or 0), -float(r.get("error_rate_pct") or 0.0))
+        if cur is None:
+            best_by_repo[repo] = r
+        else:
+            cur_cls = _classify_run(cur)
+            cur_score = (1 if cur_cls != "aborted/degraded" else 0, int(cur.get("total_requests") or 0), -float(cur.get("error_rate_pct") or 0.0))
+            if score > cur_score:
+                best_by_repo[repo] = r
+
+    clean_runs = [r for r in rows if _classify_run(r) != "aborted/degraded"]
+    degraded_runs = [r for r in rows if _classify_run(r) == "aborted/degraded"]
+    fp_cnt = totals.get("false_positive_findings", sum(1 for f in register if f.get("status") == "false_positive"))
+    conf_cnt = totals.get("confirmed_findings", sum(1 for f in register if f.get("status") == "confirmed"))
+    repro_cnt = sum(1 for f in register if f.get("status") == "reproducer_exported")
+
     lines = [
         "# Crucible Benchmark Ledger",
         "",
+        "## Executive Summary",
+        "",
         f"- **Repositories Tested:** {totals['total_repos']} ({', '.join(totals['repos']) or 'none'})",
-        f"- **Total Simulation Runs:** {totals['total_runs']}",
+        f"- **Total Simulation Runs:** {totals['total_runs']} ({len(clean_runs)} completed cleanly, {len(degraded_runs)} aborted/degraded excluded from flagship headline)",
         f"- **Cumulative Synthetic Actor Instances:** {totals['total_actors']:,}",
         f"- **Total HTTP Requests:** {totals['total_requests']:,}",
         f"- **Workflows Completed / Abandoned:** {totals['total_workflows_completed']:,} / {totals.get('total_workflows_abandoned', 0):,}",
         f"- **WorldBus Events Processed:** {totals['total_world_bus_processed']:,}",
-        f"- **Stage 4 Findings:** {totals['unique_findings']} unique ({totals['total_findings']:,} total occurrences ? {totals.get('confirmed_findings', 0)} confirmed)",
+        f"- **Stage 4 Findings:** {totals['unique_findings']} unique ({totals['total_findings']:,} total occurrences: {conf_cnt} confirmed, {repro_cnt} reproducer exported, {fp_cnt} adjudicated false positive)",
         "",
-        "| Run ID | Workspace | Config (R/C/RPS/LLM) | Actors | Requests | RPS | p50 / p95 / p99 (ms) | Err % | WorldBus | Stage 4 | Target SHA |",
+        "## Per-Repository Flagship Scorecard (Best Clean Run per Target)",
+        "",
+        "| Workspace | Run ID | Config (R/C/RPS/LLM) | Actors | Requests | Achieved RPS | p50 / p95 / p99 (ms) | Err % | WorldBus | Stage 4 | Target SHA |",
         "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- | :--- |",
     ]
-    for r in rows:
+
+    for repo in sorted(best_by_repo):
+        r = best_by_repo[repo]
         cfg = f"{r.get('rounds', 1)}r / c{r.get('concurrency', 0)} / {int(float(r.get('rps_limit') or 0))}rps / {int(round(float(r.get('llm_ratio') or 0) * 100))}%"
         lat = f"{r['p50_ms']} / {r['p95_ms']} / {r['p99_ms']}"
         wb_txt = r.get("world_bus_status") or (
             f"{r['world_bus_processed']} (drop {r['world_bus_dropped']})" if r.get("world_bus_processed") else "N/A"
         )
-        s4 = r.get("stage4_label") or f"{r['stage4_status']} ({r['findings_total']})"
+        s4 = str(r.get("stage4_label") or f"{r['stage4_status']} ({r['findings_total']})").replace(" ? ", " - ")
         sha = str(r.get("target_commit_sha") or "")[:8] or "N/A"
         lines.append(
-            f"| `{r['run_id']}` | {r['workspace_name']} | {cfg} | {r['population_total']:,} | "
+            f"| **{repo}** | `{r['run_id']}` | {cfg} | {r['population_total']:,} | "
             f"{r['total_requests']:,} | {r['achieved_rps']} | {lat} | {r['error_rate_pct']}% | {wb_txt} | {s4} | `{sha}` |"
         )
 
     if register:
+        # Category triage summary
+        cat_stats: dict[str, dict[str, int]] = {}
+        for f in register:
+            cat = str(f.get("category") or "other")
+            st = cat_stats.setdefault(cat, {"unique": 0, "occ": 0, "confirmed": 0, "repro": 0, "fp": 0})
+            st["unique"] += 1
+            st["occ"] += int(f.get("occurrences") or 0)
+            status = f.get("status")
+            if status == "confirmed":
+                st["confirmed"] += 1
+            elif status == "false_positive":
+                st["fp"] += 1
+            else:
+                st["repro"] += 1
+
+        lines.extend([
+            "",
+            "## Findings Triage Breakdown",
+            "",
+            "| Category | Unique Findings | Total Occurrences | Confirmed | Reproducer Exported | False Positive |",
+            "| :--- | ---: | ---: | ---: | ---: | ---: |",
+        ])
+        for cat, st in sorted(cat_stats.items()):
+            lines.append(
+                f"| `{cat}` | {st['unique']} | {st['occ']} | {st['confirmed']} | {st['repro']} | {st['fp']} |"
+            )
+
         lines.extend([
             "",
             "## Deduplicated Finding Register",
             "",
-            "| Finding ID | Workspace | Severity | Category | Endpoint | Occurrences | Runs | Status |",
-            "| :--- | :--- | :--- | :--- | :--- | ---: | ---: | :--- |",
+            "| Finding ID | Workspace | Severity | Category | Endpoint | Occurrences | Runs | Status | Triage Note |",
+            "| :--- | :--- | :--- | :--- | :--- | ---: | ---: | :--- | :--- |",
         ])
         for f in register:
+            note = str(f.get("adjudication_note") or f.get("note") or "").replace("|", "/").strip() or "-"
             lines.append(
                 f"| `{f['finding_id']}` | {f['workspace_name']} | {f['severity'].upper()} | `{f['category']}` | "
-                f"`{f['endpoint']}` | {f['occurrences']} | {f['unique_runs']} | {f['status']} |"
+                f"`{f['endpoint']}` | {f['occurrences']} | {f['unique_runs']} | {f['status']} | {note} |"
             )
 
-    lines.append("")
+    lines.extend([
+        "",
+        "## Complete Simulation Audit Ledger (All Runs)",
+        "",
+        "| Run ID | Workspace | Class | Config (R/C/RPS/LLM) | Actors | Requests | RPS | p50 / p95 / p99 (ms) | Err % | WorldBus | Stage 4 | Target SHA |",
+        "| :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- | :--- |",
+    ])
+    for r in rows:
+        cls = _classify_run(r)
+        cfg = f"{r.get('rounds', 1)}r / c{r.get('concurrency', 0)} / {int(float(r.get('rps_limit') or 0))}rps / {int(round(float(r.get('llm_ratio') or 0) * 100))}%"
+        lat = f"{r['p50_ms']} / {r['p95_ms']} / {r['p99_ms']}"
+        wb_txt = r.get("world_bus_status") or (
+            f"{r['world_bus_processed']} (drop {r['world_bus_dropped']})" if r.get("world_bus_processed") else "N/A"
+        )
+        s4 = str(r.get("stage4_label") or f"{r['stage4_status']} ({r['findings_total']})").replace(" ? ", " - ")
+        sha = str(r.get("target_commit_sha") or "")[:8] or "N/A"
+        lines.append(
+            f"| `{r['run_id']}` | {r['workspace_name']} | {cls} | {cfg} | {r['population_total']:,} | "
+            f"{r['total_requests']:,} | {r['achieved_rps']} | {lat} | {r['error_rate_pct']}% | {wb_txt} | {s4} | `{sha}` |"
+        )
+
+    lines.extend([
+        "",
+        "## Methodology & Environment Notes",
+        "",
+        "- **Execution Environment:** Single-host local Docker containers (`127.0.0.1`); tail latencies reflect single-machine resource sharing and database engine ceilings (e.g., SQLite write locking under concurrent writes on `aspnetcore-realworld` and `go-gin-realworld`).",
+        "- **False-Positive Adjudication:** `aspnetcore-realworld` `auth_bypass_leak` alerts on `GET:/api/articles`, `GET:/api/articles/{slug}`, `GET:/api/tags`, `POST:/api/users`, and `POST:/api/users/login` are adjudicated as `false_positive` because the RealWorld spec intentionally allows anonymous access while the ASP.NET Core OpenAPI schema declares optional global Bearer auth.",
+        "- **Aborted / Degraded Runs:** Runs with `0.0` achieved RPS or `>= 25%` error rate are retained in the Complete Audit Ledger for transparency (accounting for historical abandoned workflows) and excluded from the Per-Repository Flagship Scorecard.",
+        "- **Contention Roadmap:** Baseline Group A/B runs use isolated per-actor entities (`Hot Pool K=0`); controlled shared-entity write contention (`Hot Pool K>0`) is tracked separately.",
+        "",
+    ])
     return "\n".join(lines)
 
 
