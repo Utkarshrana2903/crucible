@@ -734,6 +734,7 @@ def build_canonical_report_model(run_dir: Path) -> dict[str, Any]:
         "tier2_cached_decisions": int(raw_intel.get("tier2_cached_decisions") or 0),
         "tier3_llm_decisions": int(raw_intel.get("tier3_llm_decisions") or 0),
         "llm_fallbacks": int(raw_intel.get("llm_fallbacks") or 0),
+        "mode": "deterministic_policy" if (float(raw_intel.get("llm_ratio", manifest.get("llm_ratio") or 0.0)) <= 0.0 and int(raw_intel.get("tier3_llm_decisions") or 0) == 0) else "hybrid_llm",
         "circuit_open": bool(raw_intel.get("circuit_open", False)),
         "cache_entries": int(raw_intel.get("cache_entries") or 0),
         "last_error": raw_intel.get("last_error"),

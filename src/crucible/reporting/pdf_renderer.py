@@ -595,13 +595,23 @@ def generate_audit_pdf(
             Paragraph(f"{ex['population_total']:,}", kpi_num_style),
             Paragraph(f"{ex['total_requests']:,}", kpi_num_style),
             Paragraph(f"{fail_rate_pct:.2f}%", kpi_num_style),
-            Paragraph(f"{intel['tier3_llm_decisions']:,}", kpi_num_style),
+            Paragraph(
+                f"{intel['tier1_parametric_decisions']:,}"
+                if (float(intel.get("llm_ratio") or 0.0) <= 0.0 and intel["tier3_llm_decisions"] == 0)
+                else f"{intel['tier3_llm_decisions']:,}",
+                kpi_num_style,
+            ),
         ],
         [
             Paragraph("Registered Actors<br/>(Auth & Retired)", kpi_lbl_style),
             Paragraph("Total Live HTTP<br/>Requests Recorded", kpi_lbl_style),
             Paragraph("Workflow Action<br/>Failure Rate", kpi_lbl_style),
-            Paragraph("Local LLM Outputs<br/>(0 Fallbacks)" if intel["llm_fallbacks"] == 0 else f"Local LLM Outputs<br/>({intel['llm_fallbacks']} Fallbacks)", kpi_lbl_style),
+            Paragraph(
+                "Deterministic Policy<br/>(LLM Ratio 0%)"
+                if (float(intel.get("llm_ratio") or 0.0) <= 0.0 and intel["tier3_llm_decisions"] == 0)
+                else ("Local LLM Outputs<br/>(0 Fallbacks)" if intel["llm_fallbacks"] == 0 else f"Local LLM Outputs<br/>({intel['llm_fallbacks']} Fallbacks)"),
+                kpi_lbl_style,
+            ),
         ],
     ]
     kpi_tbl = Table(kpi_data, colWidths=[45.5 * mm] * 4)
@@ -641,7 +651,11 @@ def generate_audit_pdf(
         ["Throughput & Run Duration", f"{rps_str} | Duration: {ex['duration_human']} ({ex['elapsed_seconds']}s)"],
         ["Overall Latency (Raw Trace Samples)", f"p50 = {p50_str} | p95 = {p95_str} (n = {ex['latency_sample_count']:,})"],
         ["Audited Write Footprint & RSS", f"{model['total_recorded_actions']:,} mutating actions across {model['distinct_entities']:,} distinct entities | Peak RSS: {rss_str}"],
-        ["Intelligence Tiers (T1 / T2 / T3 / Fallback)", f"{intel['tier1_parametric_decisions']:,} / {intel['tier2_cached_decisions']:,} / {intel['tier3_llm_decisions']:,} / {intel['llm_fallbacks']:,}"],
+        (
+            ["Intelligence Mode (Deterministic Policy)", f"deterministic_policy: T1={intel['tier1_parametric_decisions']:,} | T2_cached={intel['tier2_cached_decisions']:,} | LLM=off (llm_ratio=0%)"]
+            if (float(intel.get("llm_ratio") or 0.0) <= 0.0 and intel["tier3_llm_decisions"] == 0)
+            else ["Intelligence Tiers (T1 / T2 / T3 / LLM Fallback)", f"{intel['tier1_parametric_decisions']:,} / {intel['tier2_cached_decisions']:,} / {intel['tier3_llm_decisions']:,} / {intel['llm_fallbacks']:,}"]
+        ),
         ["Ledger Integrity (SHA-256)", f"{LEDGER_ATTACHMENT_NAME} ({ledger_size:,} bytes) | sha256:{ledger_sha256[:24]}..."],
     ]
     _add_chunked_table(
