@@ -33,6 +33,13 @@ function isLocalUrl(url: string): boolean {
   }
 }
 
+function formatCompact(n: number): string {
+  const abs = Math.abs(n);
+  if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (abs >= 10_000) return `${(n / 1_000).toFixed(1)}k`;
+  return n.toLocaleString();
+}
+
 export function MissionControlView({
   workspace,
   liveRun,
@@ -53,6 +60,8 @@ export function MissionControlView({
   const [seed, setSeed] = useState(42);
   const [llmRatio, setLlmRatio] = useState(0);
   const [llmBudget, setLlmBudget] = useState(20);
+  const [eventTimeout, setEventTimeout] = useState(5);
+  const [contentionPool, setContentionPool] = useState(0);
   const [workflowId, setWorkflowId] = useState("");
   const [maxAccounts, setMaxAccounts] = useState(2000);
   const [verify, setVerify] = useState(true);
@@ -132,6 +141,8 @@ export function MissionControlView({
         seed,
         llm_ratio: llmRatio,
         llm_budget: llmBudget,
+        event_timeout: eventTimeout,
+        contention_pool_size: contentionPool,
         workflow_id: workflowId || null,
         max_accounts: maxAccounts,
         allow_non_localhost: remote,
@@ -370,6 +381,8 @@ export function MissionControlView({
               { label: "Seed", val: seed, set: setSeed, min: 0, max: 999999, tip: "Deterministic PRNG seed so re-running the same seed reproduces identical actor personas and choices." },
               { label: "Max Accounts", val: maxAccounts, set: setMaxAccounts, min: 1, max: 10000, tip: "Safety guardrail capping total accounts provisioned in a single run." },
               { label: "LLM Budget", val: llmBudget, set: setLlmBudget, min: 0, max: 5000, tip: "Maximum live LLM inference calls permitted when LLM Ratio > 0%." },
+              { label: "Bus Timeout (s)", val: eventTimeout, set: setEventTimeout, min: 1, max: 120, tip: "Base WorldBus wait timeout; auto-scales above observed p95 latency." },
+              { label: "Hot Pool (K)", val: contentionPool, set: setContentionPool, min: 0, max: 100, tip: "0 = isolated per-actor entities. >0 = force actors onto K shared hot IDs to test contention." },
             ].map((f) => (
               <div key={f.label}>
                 <label className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-slate-400 mb-1">
@@ -437,7 +450,7 @@ export function MissionControlView({
             <InfoTip text="Total HTTP requests completed so far and the rolling 3-second achieved requests per second." />
           </div>
           <div className="mono-num text-2xl font-semibold text-white mt-1.5">
-            {(liveRun?.total_requests ?? 0).toLocaleString()}
+            <span title={(liveRun?.total_requests ?? 0).toLocaleString()}>{formatCompact(liveRun?.total_requests ?? 0)}</span>
           </div>
           <div className="mono-num text-[11px] text-emerald-400 mt-1">
             {(liveRun?.achieved_rps ?? 0).toFixed(2)} req/s

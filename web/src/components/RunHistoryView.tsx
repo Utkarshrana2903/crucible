@@ -26,6 +26,7 @@ export function RunHistoryView({
   const [archiveStage, setArchiveStage] = useState("baseline_7000x2");
   const [archiving, setArchiving] = useState(false);
   const [analyzingSuite, setAnalyzingSuite] = useState(false);
+  const [findingRegister, setFindingRegister] = useState<import('../types').FindingRegisterItem[]>([]);
   const [suiteMsg, setSuiteMsg] = useState<string | null>(null);
 
   async function handleArchiveToSuite(run: RunDetail) {
@@ -177,6 +178,60 @@ export function RunHistoryView({
       </div>
 
 
+
+      {findingRegister.length > 0 && (
+        <div className="rounded-lg border border-white/[0.08] bg-[#15181E] overflow-hidden">
+          <div className="px-4 py-3 border-b border-white/[0.06] flex items-center justify-between">
+            <div className="text-xs font-medium text-white">
+              Deduplicated Finding Register <span className="mono-num text-amber-300">({findingRegister.length} unique)</span>
+            </div>
+            <span className="mono-num text-[11px] text-slate-400">grouped by repo ? severity ? category ? endpoint</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#1A1E26] text-[10px] uppercase tracking-wider text-slate-400">
+                <tr>
+                  <th className="py-2 px-3">ID</th>
+                  <th className="py-2 px-3">Repo</th>
+                  <th className="py-2 px-3">Severity</th>
+                  <th className="py-2 px-3">Endpoint</th>
+                  <th className="py-2 px-3 text-right">Runs / Occur</th>
+                  <th className="py-2 px-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.05] mono-num">
+                {findingRegister.slice(0, 25).map((f) => (
+                  <tr key={f.fingerprint}>
+                    <td className="py-2 px-3 text-emerald-300">{f.finding_id}</td>
+                    <td className="py-2 px-3 text-slate-300">{f.workspace_name}</td>
+                    <td className="py-2 px-3 uppercase text-amber-300">{f.severity}</td>
+                    <td className="py-2 px-3 text-slate-200">{f.endpoint}</td>
+                    <td className="py-2 px-3 text-right text-slate-400">{f.unique_runs}r / {f.occurrences}x</td>
+                    <td className="py-2 px-3">
+                      <select
+                        value={f.status}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          void api.adjudicateFinding(f.fingerprint, next, f.note || "").then((res) => {
+                            setFindingRegister(res.finding_register || []);
+                          });
+                        }}
+                        className="rounded border border-white/10 bg-[#0E1013] px-2 py-0.5 text-[11px] text-slate-200"
+                      >
+                        <option value="generated">generated</option>
+                        <option value="reproducer_exported">reproducer_exported</option>
+                        <option value="confirmed">confirmed</option>
+                        <option value="false_positive">false_positive</option>
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[220px] max-w-sm">
           <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -252,7 +307,7 @@ export function RunHistoryView({
                   <td className="py-2.5 px-3 mono-num text-[11px] text-slate-400">
                     {r.world_bus_published > 0
                       ? `${r.world_bus_processed}/${r.world_bus_published} (${r.world_bus_dropped}d)`
-                      : "single-role"}
+                      : "N/A"}
                   </td>
                   <td className="py-2.5 px-3">
                     {r.stage4_status ? (

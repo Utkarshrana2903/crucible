@@ -138,6 +138,8 @@ export const api = {
     confirm_non_localhost: boolean;
     verify: boolean;
     cleanup_via_api: boolean;
+    event_timeout?: number;
+    contention_pool_size?: number;
   }) => req<RunDetail>("/api/runs/start", { method: "POST", body: JSON.stringify(payload) }),
   abortRun: (runId: string) => req<RunDetail>(`/api/runs/${encodeURIComponent(runId)}/abort`, { method: "POST" }),
 
@@ -169,6 +171,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  getFindingRegister: () => req<{ unique_findings: number; total_occurrences: number; confirmed: number; false_positive: number; findings: import('./types').FindingRegisterItem[] }>('/api/benchmark-ledger/findings'),
+  adjudicateFinding: (fingerprint: string, status: string, note = '') => req<{ ok: boolean; finding_register: import('./types').FindingRegisterItem[] }>('/api/benchmark-ledger/findings/adjudicate', { method: 'POST', body: JSON.stringify({ fingerprint, status, note }) }),
   analyzeBenchmarkSuite: () =>
     req<{ row_count: number; csv_path: string; json_path: string }>("/api/benchmark-suite/analyze", {
       method: "POST",

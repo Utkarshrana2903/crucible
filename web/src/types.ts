@@ -312,3 +312,20 @@ export interface BenchmarkSuiteStatus {
   master_row_count: number;
   master_rows: Record<string, unknown>[];
 }
+
+export interface FindingRegisterItem {
+  finding_id: string;
+  fingerprint: string;
+  workspace_name: string;
+  severity: string;
+  category: string;
+  endpoint: string;
+  title: string;
+  occurrences: number;
+  unique_runs: number;
+  first_seen_run: string;
+  last_seen_run: string;
+  reproducer_runs: number;
+  status: "generated" | "reproducer_exported" | "confirmed" | "false_positive" | string;
+  note?: string;
+}
